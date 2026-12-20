@@ -1,0 +1,24 @@
+<!-- TLS Fingerprint — Phase 1 (server-rendered) -->
+<div class="card card--tls">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+      <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+    </svg>
+    <span class="card-title">TLS Fingerprint</span>
+  </div>
+  <div class="card-body kv">
+    <div class="kv-row">
+      <span class="kv-key" data-tip="The HTTP version negotiated for this request, as seen by the ASGI server. '1.1' on older stacks, '2' on HTTP/2, and '3' on QUIC/HTTP/3. Helps identify the network path and modernity of the client.">HTTP Version</span>
+      <span class="kv-val mono">{{ phase1.http_version or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="JA3 fingerprints the TLS ClientHello by hashing the cipher suites, extensions, and elliptic curves offered by the client. Identifies the underlying TLS library (e.g. OpenSSL, NSS, BoringSSL) regardless of the User-Agent string. Only populated when Cloudflare is in front.">JA3</span>
+      <span class="kv-val mono">{{ phase1.ja3_hash or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="JA4 is a next-generation TLS fingerprint format that improves on JA3 by being more stable across minor library updates and encoding additional signal from the ClientHello. Only populated when Cloudflare is in front.">JA4</span>
+      <span class="kv-val mono">{{ phase1.ja4 or na }}</span>
+    </div>
+  </div>
+</div>

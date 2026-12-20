@@ -1,0 +1,150 @@
+// Client-side storage observables: cookies, localStorage, sessionStorage, indexedDB, Cache API.
+// Each mechanism tracks an independent visit counter.
+// Discrepancies between counters indicate selective clearing — itself an opsec signal.
+
+(function () {
+  const COOKIE_KEY   = 'wsp_visits';
+  const LS_KEY       = 'wsp_visits';
+  const SS_KEY       = 'wsp_session_views';
+  const IDB_DB       = 'wsp';
+  const IDB_STORE    = 'counters';
+  const IDB_KEY      = 'visits';
+  const CACHE_NAME   = 'wsp_cache';
+  const CACHE_URL    = '/__wsp_visit_counter__';
+
+  // ── Cookie ────────────────────────────────────────────────────────────────
+
+  function readCookie() {
+    const m = document.cookie.match(/(?:^|;\s*)wsp_visits=(\d+)/);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function writeCookie(n) {
+    const exp = new Date();
+    exp.setFullYear(exp.getFullYear() + 2);
+    document.cookie = `${COOKIE_KEY}=${n}; expires=${exp.toUTCString()}; path=/; SameSite=Lax`;
+  }
+
+  const cookieCount = readCookie() + 1;
+  writeCookie(cookieCount);
+
+  // ── localStorage ──────────────────────────────────────────────────────────
+
+  let lsCount = 0;
+  let lsFirstSeen = null;
+
+  try {
+    const raw  = localStorage.getItem(LS_KEY);
+    const data = raw ? JSON.parse(raw) : {};
+    lsCount    = (data.count || 0) + 1;
+    lsFirstSeen = data.firstSeen || new Date().toISOString();
+    localStorage.setItem(LS_KEY, JSON.stringify({ count: lsCount, firstSeen: lsFirstSeen }));
+  } catch (_) { lsCount = null; }
+
+  // ── sessionStorage ────────────────────────────────────────────────────────
+
+  let ssCount = 0;
+
+  try {
+    ssCount = (parseInt(sessionStorage.getItem(SS_KEY), 10) || 0) + 1;
+    sessionStorage.setItem(SS_KEY, ssCount);
+  } catch (_) { ssCount = null; }
+
+  // ── Render ────────────────────────────────────────────────────────────────
+
+  function render(idbCount, cacheCount, faviconStatus) {
+    const lsFirstSeenFmt = lsFirstSeen
+      ? new Date(lsFirstSeen).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+      : NA;
+
+    let discrepancy = NA;
+    if (lsCount !== null && cookieCount !== null) {
+      const diff = lsCount - cookieCount;
+      if (diff === 0)       discrepancy = 'None';
+      else if (diff > 0)    discrepancy = `LS ahead by ${diff} (cookies cleared ${diff}×?)`;
+      else                  discrepancy = `Cookie ahead by ${Math.abs(diff)}`;
+    }
+
+    document.getElementById('storage-card').innerHTML = kvRows([
+      ['Session visits',        ssCount     ?? NA, 'Page loads in the current browser session stored in sessionStorage. Resets when the tab or window is closed. Counts refreshes and back-navigations within the same tab.'],
+      ['Cache visits',          cacheCount  ?? NA, 'Visit count stored via the Cache API (used by Service Workers). Often the most persistent storage mechanism — some browsers require developer tools to clear it manually.'],
+      ['Cookie visits',         cookieCount ?? NA, 'Visit count stored in a browser cookie (SameSite=Lax, 2-year expiry). Cleared when the user clears cookies or site data. Reset to 1 in private/incognito mode in most browsers.'],
+      ['IndexedDB visits',      idbCount    ?? NA, 'Visit count stored in IndexedDB. A separate storage partition from cookies and localStorage. Browsers clear it differently — some require explicit site data clearing, others bundle it with cookies.'],
+      ['LocalStorage visits',   lsCount     ?? NA, 'Visit count stored in localStorage. Persists independently of cookies — a higher count than the cookie counter indicates the user cleared cookies without clearing localStorage, a common but imperfect privacy action.'],
+      ['LocalStorage first',    lsFirstSeenFmt,     'Date of first visit recorded in localStorage. Survives cookie clears. If this predates the cookie visit count reaching 1, cookies were cleared after the first visit.'],
+      ['Count discrepancy',     discrepancy,         'Difference between the cookie and localStorage visit counters. A non-zero value means different storage mechanisms have been cleared at different times. This mismatch is a meaningful opsec signal.'],
+      ['Favicon Cache',         faviconStatus ?? NA, 'Detects returning visitors via the favicon ETag cache. On first visit the browser downloads the favicon (HTTP 200). On return visits the browser revalidates the cached ETag and the server responds 304 — no cookie or localStorage needed. Survives cookie clears. Cleared only by clearing cached images/site data.'],
+    ]);
+  }
+
+  // ── indexedDB ─────────────────────────────────────────────────────────────
+
+  function idbIncrement() {
+    return new Promise((resolve) => {
+      if (!window.indexedDB) return resolve(null);
+      const req = indexedDB.open(IDB_DB, 1);
+      req.onupgradeneeded = (e) => {
+        e.target.result.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = (e) => {
+        const db  = e.target.result;
+        const tx  = db.transaction(IDB_STORE, 'readwrite');
+        const st  = tx.objectStore(IDB_STORE);
+        const get = st.get(IDB_KEY);
+        get.onsuccess = () => {
+          const next = (get.result || 0) + 1;
+          st.put(next, IDB_KEY);
+          tx.oncomplete = () => resolve(next);
+          tx.onerror    = () => resolve(null);
+        };
+        get.onerror = () => resolve(null);
+      };
+      req.onerror = () => resolve(null);
+    });
+  }
+
+  // ── Cache API ─────────────────────────────────────────────────────────────
+
+  function cacheIncrement() {
+    if (!window.caches) return Promise.resolve(null);
+    return caches.open(CACHE_NAME).then((cache) => {
+      return cache.match(CACHE_URL).then((existing) => {
+        const prev = existing ? parseInt(existing.headers.get('X-Visit-Count') || '0', 10) : 0;
+        const next = prev + 1;
+        const resp = new Response('', {
+          headers: { 'X-Visit-Count': next, 'Content-Type': 'text/plain' },
+        });
+        return cache.put(CACHE_URL, resp).then(() => next);
+      });
+    }).catch(() => null);
+  }
+
+  // ── Favicon cache detection ──────────────────────────────────────────────
+
+  function detectFaviconCache() {
+    // cache: 'no-cache' forces the browser to revalidate with If-None-Match.
+    // 304 → favicon was cached → returning visitor.
+    // 200 → fresh download → new visitor (or cache was cleared).
+    return fetch('/favicon.ico', { cache: 'no-cache' })
+      .then((r) => r.status === 304 ? 'Returning' : 'New')
+      .catch(() => NA);
+  }
+
+  // ── Collect async results then render ─────────────────────────────────────
+
+  // Render synchronous counters immediately, update when async results arrive
+  render(null, null, NA);
+
+  Promise.all([idbIncrement(), cacheIncrement(), detectFaviconCache()]).then(([idbCount, cacheCount, faviconStatus]) => {
+    render(idbCount, cacheCount, faviconStatus);
+
+    fetch('/api/receive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'storage_counters',
+        data: { cookieCount, lsCount, lsFirstSeen, ssCount, idbCount, cacheCount, faviconStatus },
+      }),
+    }).catch(() => {});
+  });
+})();

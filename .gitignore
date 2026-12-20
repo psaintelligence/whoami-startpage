@@ -1,0 +1,37 @@
+# Vendored JS assets — fetched during Docker build / make vendor, not committed
+app/static/js/thumbmark.umd.js
+
+# Virtual environments — should NEVER be in the project root.
+# UV_PROJECT_ENVIRONMENT in .envrc points to ~/.local/venvs/whoami-startpage
+.venv/
+venv/
+env/
+
+# uv
+.uv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+*.egg
+.coverage
+.pytest_cache/
+.ruff_cache/
+htmlcov/
+docs/site/
+
+# Environment / secrets
+.env
+data/
+
+# Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store

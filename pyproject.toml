@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "whoami-startpage"
+version = "0.1.0"
+description = "Session health check — see what the internet sees about you"
+requires-python = ">=3.13"
+license = "Apache-2.0"
+authors = [{ name = "Nicholas de Jong", email = "ndejong@psaintelligence.com" }]
+dependencies = [
+    "fastapi==0.115.5",
+    "uvicorn[standard]==0.32.1",
+    "jinja2==3.1.4",
+    "python-multipart==0.0.12",
+    "httpx==0.27.2",
+    "geoip2==4.8.1",
+    "python-json-logger==2.0.7",
+    "slowapi==0.1.8",
+    "limits==3.11.0",
+    "cachetools==5.3.2",
+    "hlid",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest==8.3.4",
+    "pytest-asyncio==0.23.7",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.uv]
+exclude-newer = "14 days ago"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["UP", "E", "F", "I", "B", "W"]

@@ -1,0 +1,130 @@
+# Navigation
+# ===
+nav:
+  - Whoami Startpage:
+    - Home: index.md
+    - Architecture: architecture.md
+    - Configuration: configuration.md
+    - Development: development.md
+    - License: license.md
+  - GitHub: https://github.com/psaintelligence
+  - PSA Intelligence: https://www.psaintelligence.com
+
+exclude_docs: |
+  !.github
+
+
+# Site
+# ===
+docs_dir: docs
+site_name: PSA Intelligence Whoami Startpage
+site_url: https://psaintelligence.github.io/whoami-startpage/
+site_author: PSA Intelligence Pte Ltd
+site_description: Lightweight, stateless session health check tool showing what the internet sees about your browser and connection
+
+
+# Repo
+# ===
+repo_url: https://github.com/psaintelligence/whoami-startpage
+repo_name: psaintelligence/whoami-startpage
+
+
+# Copyright
+# ===
+copyright: Copyright &copy; 2026 PSA Intelligence Pte Ltd
+
+
+# Theme
+# ===
+theme:
+  name: material
+  language: en
+
+  palette:
+    - scheme: default
+      primary: cyan
+      accent: teal
+
+  font:
+    text: Roboto
+    code: Roboto Mono
+
+  features:
+    - navigation.expand
+    - navigation.top
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - search.highlight
+
+
+# Additional configuration
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/psaintelligence/whoami-startpage
+
+
+# Extras
+# ===
+extra_css:
+  - assets/css/extra.css
+
+
+# Plugins
+# ===
+plugins:
+  - search
+  - redirects:
+      redirect_maps: {}
+  - minify:
+      minify_js: true
+      minify_css: true
+      minify_html: true
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - meta
+
+  - toc:
+      permalink: true
+
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.caret
+  - pymdownx.details
+  - pymdownx.keys
+  - pymdownx.mark
+  - pymdownx.smartsymbols
+  - pymdownx.tilde
+
+  - pymdownx.arithmatex:
+      generic: true
+
+  - pymdownx.betterem:
+      smart_enable: all
+
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+  - pymdownx.tabbed:
+      alternate_style: true
+
+  - pymdownx.tasklist:
+      custom_checkbox: true

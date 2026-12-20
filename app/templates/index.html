@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
+  <title>whoami-startpage</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+
+<div class="layout">
+
+  <header>
+    <h1>whoami-startpage</h1>
+  </header>
+
+  {% include "component-ip-address.html" %}
+  {% include "component-ipinfo-intel.html" %}
+  <div class="card card--placeholder"></div>
+  {% include "component-login-detection.html" %}
+  {% include "component-browser-observables.html" %}
+  {% include "component-privacy-signals.html" %}
+  {% include "component-storage-observables.html" %}
+  {% include "component-tls-fingerprint.html" %}
+  {% include "component-browser-fingerprint.html" %}
+  {% include "component-http-headers.html" %}
+
+</div>
+
+<!-- utils.js must load before the other scripts that depend on its globals -->
+  <script src="/static/js/utils.js"></script>
+  <script src="/static/js/browser-observables.js"></script>
+  <script src="/static/js/ipinfo-intel.js"></script>
+  <script src="/static/js/login-detection.js"></script>
+  <script src="/static/js/storage-observables.js"></script>
+  <script src="/static/js/privacy-signals.js"></script>
+<!-- thumbmark.umd.js must load before thumbmark-init.js -->
+<script src="/static/js/thumbmark.umd.js"></script>
+<script src="/static/js/thumbmark-init.js"></script>
+
+</body>
+</html>

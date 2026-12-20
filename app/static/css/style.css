@@ -1,0 +1,312 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --border: #e2e8f0;
+  --text-primary: #1a202c;
+  --text-secondary: #4a5568;
+  --text-muted: #a0aec0;
+  --accent: #3b82f6;
+  --accent-light: #eff6ff;
+  --ok: #10b981;
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --radius: 8px;
+  --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text-primary);
+  min-height: 100vh;
+  padding: 24px 16px 48px;
+}
+
+/* ── Layout ── */
+
+/*
+ * Responsive CSS Grid layout.
+ *
+ * Mobile  (<640px): single column, cards stack in DOM order.
+ * Tablet  (640-959px): 2 columns, hero/wide cards span full width.
+ * Desktop (>=960px): 3-column dashboard with named grid areas.
+ *
+ * To move a card: reorder its {% include %} in index.html (mobile order) or
+ * change its grid-area assignment below (desktop placement).
+ */
+
+.layout {
+  max-width: 960px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.layout header {
+  grid-column: 1 / -1;
+}
+
+.layout > * {
+  min-width: 0; /* prevent long content from blowing out the grid */
+}
+
+@media (min-width: 640px) and (max-width: 959px) {
+  .layout {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .layout header,
+  .card--ip-address,
+  .card--http-headers,
+  .card--browser-fp,
+  .card--placeholder {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 960px) {
+  .layout {
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-areas:
+      "header  header  header"
+      "ip      intel   placeholder"
+      "login   browser privacy"
+      "login   browser storage"
+      "bfp     bfp     tls"
+      "http    http    http";
+  }
+
+  .layout header        { grid-area: header; }
+  .card--ip-address     { grid-area: ip; }
+  .card--http-headers   { grid-area: http; }
+  .card--ip-intel       { grid-area: intel; }
+  .card--browser        { grid-area: browser; }
+  .card--login          { grid-area: login; }
+  .card--storage        { grid-area: storage; }
+  .card--privacy        { grid-area: privacy; }
+  .card--browser-fp     { grid-area: bfp; }
+  .card--tls            { grid-area: tls; }
+  .card--placeholder    { grid-area: placeholder; }
+}
+
+/* ── Cards ── */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  /* overflow: visible so tooltips can escape card bounds */
+}
+.card-header {
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* clip header background to the card's top rounded corners */
+  border-radius: var(--radius) var(--radius) 0 0;
+  overflow: hidden;
+}
+.card-header .icon {
+  width: 20px;
+  height: 20px;
+  opacity: 0.6;
+}
+.card-title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-secondary);
+}
+.card-body {
+  padding: 14px 16px;
+}
+
+/* ── Key/Value rows ── */
+
+.kv { display: flex; flex-direction: column; gap: 8px; }
+.kv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.kv-key {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.kv-val {
+  font-size: 0.82rem;
+  color: var(--text-primary);
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+}
+.kv-val.mono { font-family: "SFMono-Regular", Consolas, monospace; font-size: 0.78rem; }
+.kv-val.muted { color: var(--text-muted); font-weight: 400; }
+
+/* ── Tooltips ── */
+
+.kv-key[data-tip] {
+  cursor: help;
+  position: relative;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.kv-key[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 240px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px;
+  background: #1a202c;
+  color: #e2e8f0;
+  font-size: 0.7rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  line-height: 1.5;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: 999;
+}
+@media (max-width: 639px) {
+  .kv-key[data-tip]::after {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+.kv-key[data-tip]:hover::after {
+  opacity: 1;
+}
+
+/* ── Badges ── */
+
+.badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.badge-ok      { background: #d1fae5; color: #065f46; }
+.badge-warn    { background: #fef3c7; color: #92400e; }
+.badge-danger  { background: #fee2e2; color: #991b1b; }
+.badge-neutral { background: #e2e8f0; color: #4a5568; }
+.badge-unknown { background: #f1f5f9; color: #94a3b8; }
+
+/* ── Skeleton loader ── */
+
+.skeleton {
+  display: inline-block;
+  height: 0.82rem;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+  min-width: 80px;
+}
+@keyframes shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ── IP hero ── */
+
+.ip-hero {
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+.ip-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* ── Login detection grid ── */
+
+.login-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 420px) {
+  .login-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.login-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  position: relative;
+}
+.login-item[data-tip] { cursor: help; }
+.login-item[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 240px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px;
+  background: #1a202c;
+  color: #e2e8f0;
+  font-size: 0.7rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  line-height: 1.5;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: 999;
+}
+@media (max-width: 639px) {
+  .login-item[data-tip]::after {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+.login-item[data-tip]:hover::after { opacity: 1; }
+
+/* ── Tags ── */
+
+.tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--accent-light);
+  color: var(--accent);
+  font-family: "SFMono-Regular", Consolas, monospace;
+}
+
+/* ── Utility classes ── */
+
+.kv--mt { margin-top: 12px; }
+.kv-val--small { font-size: 0.72rem; }
+.row-span-2 { grid-row: span 2; }

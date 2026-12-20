@@ -1,0 +1,30 @@
+<!-- Login Detection — Phase 3b (XS-Leak, skeleton until login-detection.js resolves) -->
+<div class="card card--login">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+      <circle cx="12" cy="7" r="4"/>
+    </svg>
+    <span class="card-title">Login Detection</span>
+  </div>
+  <div class="card-body">
+      <div class="login-grid" id="login-grid">
+        <div class="login-item" data-tip="Google's CheckCookie endpoint redirects to a favicon if logged in. onload fires on redirect, onerror on login page. Reveals current auth state via cross-origin redirect.">    {{ svg_icons.google|safe }}    <span class="skeleton" id="ls-0">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Microsoft's login.live.com uses a wreply parameter directing to a Bing favicon. Logged-in state redirects to the image resource, while logged-out returns 404 or login HTML."> {{ svg_icons.microsoft|safe }} <span class="skeleton" id="ls-1">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Facebook's login.php endpoint redirects to a favicon via the next parameter if logged in. Logged-out state returns login HTML, triggering a resource load error.">  {{ svg_icons.facebook|safe }}  <span class="skeleton" id="ls-2">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="X/Twitter uses a redirect_after_login parameter to load a favicon. onload triggers upon a successful redirect (logged in), whereas onerror indicates the login page."> {{ svg_icons.x|safe }}         <span class="skeleton" id="ls-3">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Telegram's my.telegram.org/auth redirects to a favicon if authenticated. onload fires on redirect; onerror triggers on the login form. Identifies API portal login status.">  {{ svg_icons.telegram|safe }}  <span class="skeleton" id="ls-4">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Slack's check endpoint directs to a workspace favicon via next parameter if logged in. Logged-out state serves the standard login HTML document, causing onload failure.">     {{ svg_icons.slack|safe }}     <span class="skeleton" id="ls-5">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Zoom's signin page redirects to a favicon via a next parameter when logged in. Unauthenticated users are stopped at the login page, triggering a resource load error.">      {{ svg_icons.zoom|safe }}      <span class="skeleton" id="ls-6">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="GitHub's login endpoint redirects to a favicon via the return_to parameter if authenticated. Otherwise, it serves the login HTML, raising a resource load error.">    {{ svg_icons.github|safe }}    <span class="skeleton" id="ls-7">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Amazon's ap/signin endpoint redirects to a favicon via openid.return_to parameter if logged in. Unauthenticated clients are kept on the login wall, triggering onerror.">    {{ svg_icons.amazon|safe }}    <span class="skeleton" id="ls-8">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Reddit's login endpoint redirects to a favicon via the dest parameter when logged in. Anonymous requests are directed to the login page, causing a load error.">    {{ svg_icons.reddit|safe }}    <span class="skeleton" id="ls-9">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Dropbox's login endpoint redirects to a favicon via the cont parameter if authenticated. Logged-out clients receive the login HTML, which triggers onerror.">   {{ svg_icons.dropbox|safe }}   <span class="skeleton" id="ls-10">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="LinkedIn's checkpoint page redirects to a favicon via redirectAfterLogin if logged in. Logged-out users land on the login wall, causing an onload error.">  {{ svg_icons.linkedin|safe }}  <span class="skeleton" id="ls-11">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Instagram's login endpoint redirects to a favicon via the next parameter if authenticated. Logged-out users are stopped at the login page, triggering onerror.">  {{ svg_icons.instagram|safe }} <span class="skeleton" id="ls-12">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Pinterest's login endpoint redirects to a favicon via the next parameter when authenticated. Anonymous visitors receive the login HTML, triggering a load error.">    {{ svg_icons.pinterest|safe }} <span class="skeleton" id="ls-13">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="Spotify's accounts login page redirects to a favicon via the continue parameter if logged in. Logged-out requests serve login page HTML, raising a load error.">  {{ svg_icons.spotify|safe }}   <span class="skeleton" id="ls-14">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+        <div class="login-item" data-tip="PayPal's signin endpoint redirects to a favicon via returnUri when authenticated. Unauthenticated users are kept on the signin form, triggering onload failure.">  {{ svg_icons.paypal|safe }}    <span class="skeleton" id="ls-15">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+      </div>
+  </div>
+</div>

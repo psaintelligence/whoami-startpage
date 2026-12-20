@@ -1,0 +1,77 @@
+
+volumes:
+  ipinfo_data:
+  maxmind_data:
+  wsp_uv_cache:
+
+
+services:
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      - IPINFO_DIR=/data/ipinfo
+      - MMDB_DIR=/data/maxmind
+      - PYTHONUNBUFFERED=1
+      - UV_NO_DEV=1
+      - UV_LINK_MODE=copy
+      - UV_CACHE_DIR=/uv-cache
+      - UV_PROJECT_ENVIRONMENT=/uv-cache/.venv
+    volumes:
+      - ipinfo_data:/data/ipinfo:ro
+      - maxmind_data:/data/maxmind:ro
+      - ./data:/data
+      - wsp_uv_cache:/uv-cache
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/me')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+
+  maxmind_data_update:
+    image: maxmindinc/geoipupdate:latest
+    restart: unless-stopped
+    environment:
+      - GEOIPUPDATE_ACCOUNT_ID=${MAXMIND_ACCOUNT_ID}
+      - GEOIPUPDATE_LICENSE_KEY=${MAXMIND_LICENSE_KEY}
+      - GEOIPUPDATE_EDITION_IDS=GeoLite2-City GeoLite2-Country GeoLite2-ASN
+      - GEOIPUPDATE_FREQUENCY=72   # re-download every 72 hours
+      - GEOIPUPDATE_DB_DIR=/data
+    volumes:
+      - maxmind_data:/data
+
+
+  ipinfo_data_update:
+    image: alpine:latest
+    restart: unless-stopped
+    environment:
+      - IPINFO_TOKEN=${IPINFO_TOKEN}
+      - IPINFO_UPDATE_FREQUENCY=72   # re-download every 72 hours
+    volumes:
+      - ipinfo_data:/data
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        apk add --no-cache curl
+        while true; do
+          if [ -z "$$IPINFO_TOKEN" ]; then
+            echo "IPINFO_TOKEN is not configured, skipping download."
+          else
+            echo "Starting IPinfo Lite database update..."
+            if curl -f -L -o /data/ipinfo_lite.tmp "https://ipinfo.io/data/ipinfo_lite.mmdb?_src=frontend&token=$$IPINFO_TOKEN"; then
+              mv /data/ipinfo_lite.tmp /data/ipinfo_lite.mmdb
+              echo "IPinfo Lite database updated successfully."
+            else
+              echo "Failed to download IPinfo Lite database."
+              rm -f /data/ipinfo_lite.tmp
+            fi
+          fi
+          sleep_seconds=$$(( ${IPINFO_UPDATE_FREQUENCY:-72} * 3600 ))
+          echo "Sleeping for $$sleep_seconds seconds..."
+          sleep $$sleep_seconds
+        done

@@ -1,0 +1,47 @@
+<!-- HTTP Headers — Phase 1 (server-rendered) -->
+<div class="card card--http-headers">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+    </svg>
+    <span class="card-title">HTTP Headers</span>
+  </div>
+  <div class="card-body kv">
+    <div class="kv-row">
+      <span class="kv-key" data-tip="The Accept header lists the MIME types the browser prefers (HTML, XML, AVIF, WebP, etc.). It varies by browser and is part of the passive request fingerprint.">Accept</span>
+      <span class="kv-val kv-val--small">{{ phase1.accept or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="Accept-Encoding advertises compression algorithms the browser understands (gzip, br, zstd). Reveals the underlying HTTP client library and helps identify bots that omit modern encodings.">Accept-Encoding</span>
+      <span class="kv-val kv-val--small">{{ phase1.accept_encoding or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="The Referer header shows the page that linked here. Empty on direct navigation. Some privacy tools and cross-site requests strip or spoof it.">Referer</span>
+      <span class="kv-val kv-val--small">{{ phase1.referer or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="The User-Agent request header sent by the browser. Trivially spoofable but still used as a baseline. Cross-reference with UA Brands and Platform from the Browser card — inconsistencies reveal spoofing.">User-Agent</span>
+      <span class="kv-val kv-val--small">{{ phase1.user_agent or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="The Accept-Language header declares the user's preferred languages. Can reveal locale and regional identity even when a VPN masks the IP country. Mismatch between language and IP location is an opsec signal.">Language</span>
+      <span class="kv-val kv-val--small">{{ phase1.accept_language or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="Sec-Fetch-Site indicates the relationship between the request origin and target: &quot;none&quot; means direct navigation (typed URL or bookmark), &quot;same-origin&quot; means same site, &quot;cross-site&quot; means an external referrer.">Sec-Fetch-Site</span>
+      <span class="kv-val kv-val--small">{{ phase1.sec_fetch_site or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="Sec-Fetch-Mode describes how the request was initiated: &quot;navigate&quot; is a full page navigation, &quot;cors&quot; is an XHR/fetch, &quot;no-cors&quot; is a subresource load. Helps distinguish real browser visits from automated requests.">Sec-Fetch-Mode</span>
+      <span class="kv-val kv-val--small">{{ phase1.sec_fetch_mode or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="Sec-Fetch-Dest identifies the destination context of the request: &quot;document&quot; is a main frame navigation, &quot;script&quot; is a script load, &quot;image&quot; is an image. Bots and scrapers often omit or misset these headers.">Sec-Fetch-Dest</span>
+      <span class="kv-val kv-val--small">{{ phase1.sec_fetch_dest or na }}</span>
+    </div>
+    <div class="kv-row">
+      <span class="kv-key" data-tip="Sec-Fetch-User is only sent when the navigation was triggered by user gesture (clicking a link, typing a URL). Absent on background navigations. A missing value on a top-level navigation suggests automation.">Sec-Fetch-User</span>
+      <span class="kv-val kv-val--small">{{ phase1.sec_fetch_user or na }}</span>
+    </div>
+  </div>
+</div>
