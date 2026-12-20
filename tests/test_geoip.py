@@ -1,20 +1,21 @@
-"""Test GeoIP lookup module."""
+"""Test GeoIP lookup, reload, and shutdown lifecycle."""
 
-import pytest
-from unittest.mock import Mock, patch, MagicMock
+import os
 from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
 
-from app.lib.geoip import lookup, _city, _asn, _open
+import app.lib.geoip
+from app.lib.geoip import _asn, _city, _open, close_readers, lookup
 
 
-def test_open_missing_file():
+def test_open_missing_file() -> None:
     """_open returns None when MMDB file not found."""
     with patch("app.lib.geoip.MMDB_DIR", Path("/nonexistent")):
         result = _open("GeoLite2-City.mmdb")
         assert result is None
 
 
-def test_open_file_exists():
+def test_open_file_exists() -> None:
     """_open returns Reader when file exists."""
     mock_reader = Mock()
     mock_path = Mock()
@@ -31,7 +32,7 @@ def test_open_file_exists():
         mock_path.exists.assert_called_once()
 
 
-def test_open_exception():
+def test_open_exception() -> None:
     """_open returns None on Reader exception."""
     mock_path = Mock()
     mock_path.exists.return_value = True
@@ -47,7 +48,7 @@ def test_open_exception():
         mock_path.exists.assert_called_once()
 
 
-def test_lookup_without_databases():
+def test_lookup_without_databases() -> None:
     """lookup returns empty dict when no databases loaded."""
     with (
         patch("app.lib.geoip._city", return_value=None),
@@ -57,7 +58,7 @@ def test_lookup_without_databases():
         assert result == {}
 
 
-def test_lookup_city_only():
+def test_lookup_city_only() -> None:
     """lookup returns city data when only city DB available."""
     mock_city_db = Mock()
     mock_city_rec = Mock()
@@ -82,7 +83,7 @@ def test_lookup_city_only():
         assert "isp" not in result
 
 
-def test_lookup_asn_only():
+def test_lookup_asn_only() -> None:
     """lookup returns ASN data when only ASN DB available."""
     mock_asn_db = Mock()
     mock_asn_rec = Mock()
@@ -100,7 +101,7 @@ def test_lookup_asn_only():
         assert "city" not in result
 
 
-def test_lookup_both_databases():
+def test_lookup_both_databases() -> None:
     """lookup returns combined city and ASN data."""
     mock_city_db = Mock()
     mock_city_rec = Mock()
@@ -127,7 +128,7 @@ def test_lookup_both_databases():
         assert result["isp"] == "Google LLC"
 
 
-def test_lookup_address_not_found():
+def test_lookup_address_not_found() -> None:
     """lookup handles AddressNotFoundError gracefully."""
     from geoip2.errors import AddressNotFoundError
 
@@ -142,7 +143,7 @@ def test_lookup_address_not_found():
         assert result == {}
 
 
-def test_lookup_general_exception_logged():
+def test_lookup_general_exception_logged() -> None:
     """lookup logs warning on unexpected exception."""
     mock_city_db = Mock()
     mock_city_db.city.side_effect = Exception("DB corrupt")
@@ -156,28 +157,65 @@ def test_lookup_general_exception_logged():
         mock_logger.warning.assert_called_once()
 
 
-def test_city_db_singleton():
-    """_city returns same Reader instance on subsequent calls."""
+def test_city_db_singleton() -> None:
+    """_city returns same Reader instance on subsequent calls when file stat unchanged."""
     with patch("app.lib.geoip._open") as mock_open:
         mock_open.return_value = Mock()
-        # Reset module-level variable
-        import app.lib.geoip
-
-        app.lib.geoip._city_db = None
+        close_readers()
         first = _city()
         second = _city()
         assert first is second
         mock_open.assert_called_once_with("GeoLite2-City.mmdb")
 
 
-def test_asn_db_singleton():
-    """_asn returns same Reader instance on subsequent calls."""
+def test_asn_db_singleton() -> None:
+    """_asn returns same Reader instance on subsequent calls when file stat unchanged."""
     with patch("app.lib.geoip._open") as mock_open:
         mock_open.return_value = Mock()
-        import app.lib.geoip
-
-        app.lib.geoip._asn_db = None
+        close_readers()
         first = _asn()
         second = _asn()
         assert first is second
         mock_open.assert_called_once_with("GeoLite2-ASN.mmdb")
+
+
+def test_city_db_reloads_when_file_updated(tmp_path: Path) -> None:
+    """_city reloads and closes the previous Reader when mtime or inode changes."""
+    mmdb_file = tmp_path / "GeoLite2-City.mmdb"
+    mmdb_file.write_bytes(b"v1")
+
+    reader_v1 = Mock()
+    reader_v2 = Mock()
+
+    with (
+        patch("app.lib.geoip.MMDB_DIR", tmp_path),
+        patch("app.lib.geoip._open", side_effect=[reader_v1, reader_v2]) as mock_open,
+    ):
+        close_readers()
+        assert _city() is reader_v1
+        # Unchanged file reuses reader_v1
+        assert _city() is reader_v1
+        assert mock_open.call_count == 1
+
+        # Bump mtime to simulate database refresh
+        st = mmdb_file.stat()
+        os.utime(mmdb_file, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+        assert _city() is reader_v2
+        reader_v1.close.assert_called_once()
+        assert mock_open.call_count == 2
+
+
+def test_close_readers_closes_and_clears() -> None:
+    """close_readers closes both cached readers and clears module state."""
+    city_reader = Mock()
+    asn_reader = Mock()
+    app.lib.geoip._city_db = city_reader
+    app.lib.geoip._asn_db = asn_reader
+
+    close_readers()
+
+    city_reader.close.assert_called_once()
+    asn_reader.close.assert_called_once()
+    assert app.lib.geoip._city_db is None
+    assert app.lib.geoip._asn_db is None

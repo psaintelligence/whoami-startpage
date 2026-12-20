@@ -127,21 +127,31 @@ LOGIN_TARGETS.forEach((target, i) => {
   };
 
   let settled = false;
-  const settle = (state) => {
-    if (settled) return;
-    settled = true;
-    resolve(state);
-  };
+  let timeoutId = null;
 
   const probe = document.createElement('img');
   probe.referrerPolicy = 'no-referrer';
-  probe.style.display = 'none';
+  probe.className = 'probe-hidden';
+
+  const settle = (state) => {
+    if (settled) return;
+    settled = true;
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+    probe.onload = null;
+    probe.onerror = null;
+    probe.remove();
+    resolve(state);
+  };
+
   probe.onload  = () => settle(true);
   probe.onerror = () => settle(false);
 
   setTimeout(() => {
     probe.src = target.url;
     document.body.appendChild(probe);
-    setTimeout(() => settle(null), PROBE_TIMEOUT_MS);
+    timeoutId = setTimeout(() => settle(null), PROBE_TIMEOUT_MS);
   }, Math.random() * 100);
 });

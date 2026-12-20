@@ -122,11 +122,28 @@
   // ── Favicon cache detection ──────────────────────────────────────────────
 
   function detectFaviconCache() {
-    // cache: 'no-cache' forces the browser to revalidate with If-None-Match.
-    // 304 → favicon was cached → returning visitor.
-    // 200 → fresh download → new visitor (or cache was cleared).
+    // The Fetch API transparently converts HTTP 304 Not Modified into status 200.
+    // Detect revalidated/cached favicon responses via the server's X-Favicon-Revalidated
+    // header or PerformanceResourceTiming (responseStatus === 304 / transferSize === 0).
+    const prevCount = (typeof performance !== 'undefined' && performance.getEntriesByType)
+      ? performance.getEntriesByType('resource').filter(e => e.name.endsWith('/favicon.ico')).length
+      : 0;
+
     return fetch('/favicon.ico', { cache: 'no-cache' })
-      .then((r) => r.status === 304 ? 'Returning' : 'New')
+      .then((r) => {
+        if (r.status === 304 || r.headers.get('X-Favicon-Revalidated') === 'true') {
+          return 'Returning';
+        }
+        if (typeof performance !== 'undefined' && performance.getEntriesByType) {
+          const entries = performance.getEntriesByType('resource')
+            .filter(e => e.name.endsWith('/favicon.ico'));
+          const entry = entries.length > prevCount ? entries[entries.length - 1] : null;
+          if (entry && (entry.responseStatus === 304 || entry.transferSize === 0)) {
+            return 'Returning';
+          }
+        }
+        return 'New';
+      })
       .catch(() => NA);
   }
 

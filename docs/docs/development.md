@@ -5,28 +5,31 @@
 ## Quick Setup
 
 ```bash
-make dev-setup   # fetch vendored JS assets + sync Python deps
-make sync        # sync Python dependencies only
+make dev-setup   # fetch & SHA-256 verify vendored JS assets + sync Python dev deps
+make sync        # sync Python dev dependencies only
 ```
 
-## Running Tests & Docs
+## Checks, Tests & Docs
 
 ```bash
+make lint        # run ruff check and ruff format --check
+make format      # format Python code with ruff
+make typecheck   # run basedpyright (standard mode)
 make test        # run pytest suite
-make docs-build  # build this MkDocs site with --strict
+make docs-build  # build this Zensical docs site with --clean --strict
 make docs-serve  # preview docs locally
+make clean       # remove build and cache artifacts
 ```
 
 ## Running Locally
 
-If you want local GeoIP enrichment, start the `geoipupdate` container and point `MMDB_DIR` at its volume:
+If you want local GeoIP enrichment, start the `maxmind_data_update` container so `make run` can discover its volume automatically:
 
 ```bash
-docker compose up -d geoipupdate
-docker volume inspect wsp_geoip_data --format '{{ .Mountpoint }}'
+docker compose up -d maxmind_data_update
 ```
 
-Then start the app with hot-reload:
+Then start the app with hot-reload on `http://127.0.0.1:8000`:
 
 ```bash
 make run

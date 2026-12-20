@@ -1,18 +1,21 @@
 """Test API endpoints."""
 
-import pytest
-from unittest.mock import patch, AsyncMock, Mock
+from collections.abc import Iterator
+from unittest.mock import AsyncMock, Mock, patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+from app.main import app
 
 
-def test_api_me_endpoint(client):
+def test_api_me_endpoint(client: TestClient) -> None:
     """GET /api/me should return phase1 observables."""
     resp = client.get("/api/me")
     assert resp.status_code == 200
     assert resp.headers.get("content-type") == "application/json"
 
     data = resp.json()
-
-    # Should contain fields from extract_phase1
     expected_fields = {
         "ip",
         "ja3_hash",
@@ -30,41 +33,51 @@ def test_api_me_endpoint(client):
     for field in expected_fields:
         assert field in data, f"Missing field: {field}"
 
-    # IP should be extracted from test client
     assert data["ip"] == "testclient"
-
-    # GeoIP should be a dict (empty if no DB)
     assert isinstance(data["geoip"], dict)
-
-    # Optional fields may be None
     assert data["ja3_hash"] is None or isinstance(data["ja3_hash"], str)
     assert data["ja4"] is None or isinstance(data["ja4"], str)
 
 
-def test_api_me_respects_cloudflare_headers(client):
-    """IP extraction should respect Cloudflare headers."""
+def test_api_me_respects_cloudflare_headers_from_trusted_proxy(trusted_client: TestClient) -> None:
+    """IP extraction should respect Cloudflare/XFF headers from trusted proxies."""
     headers = {
         "cf-connecting-ip": "1.2.3.4",
         "x-forwarded-for": "5.6.7.8, 9.10.11.12",
     }
-    resp = client.get("/api/me", headers=headers)
-    data = resp.json()
+    resp = trusted_client.get("/api/me", headers=headers)
+    assert resp.json()["ip"] == "1.2.3.4"
 
-    # Should use cf-connecting-ip if present
-    assert data["ip"] == "1.2.3.4"
-
-    # Test with only x-forwarded-for
     headers2 = {"x-forwarded-for": "5.6.7.8, 9.10.11.12"}
-    resp2 = client.get("/api/me", headers=headers2)
-    data2 = resp2.json()
-    assert data2["ip"] == "5.6.7.8"  # First in list
+    resp2 = trusted_client.get("/api/me", headers=headers2)
+    assert resp2.json()["ip"] == "5.6.7.8"
 
 
-def test_api_intel_without_token(client):
-    """GET /api/intel without IPINFO_TOKEN should return error."""
-    # Temporarily clear token
+def test_api_me_ignores_spoofed_headers_from_untrusted_peer() -> None:
+    """Untrusted direct peers cannot spoof CF-Connecting-IP or X-Forwarded-For."""
+    with TestClient(app, client=("203.0.113.5", 50000)) as untrusted:
+        resp = untrusted.get(
+            "/api/me",
+            headers={
+                "cf-connecting-ip": "1.2.3.4",
+                "x-forwarded-for": "5.6.7.8",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json()["ip"] == "203.0.113.5"
+
+
+def test_api_me_rejects_malicious_proxy_header(trusted_client: TestClient) -> None:
+    """Invalid CF-Connecting-IP values such as path-traversal payloads are rejected."""
+    resp = trusted_client.get("/api/me", headers={"cf-connecting-ip": "...."})
+    assert resp.status_code == 200
+    assert resp.json()["ip"] == "127.0.0.1"
+
+
+def test_api_intel_without_token(trusted_client: TestClient) -> None:
+    """GET /api/intel without IPINFO_TOKEN should return error for a public IP."""
     with patch("app.routes.api.IPINFO_TOKEN", ""):
-        resp = client.get("/api/intel")
+        resp = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
         data = resp.json()
 
         assert data["error"] == "IPINFO_TOKEN not configured"
@@ -73,12 +86,31 @@ def test_api_intel_without_token(client):
 
 
 @patch("app.routes.api.httpx.AsyncClient")
-def test_api_intel_with_token(mock_async_client, client):
-    """GET /api/intel with IPINFO_TOKEN should call ipinfo.io."""
-    # Mock response from ipinfo.io
+def test_api_intel_rejects_invalid_and_private_ips(mock_async_client: Mock, trusted_client: TestClient) -> None:
+    """GET /api/intel short-circuits invalid and private IPs without calling ipinfo.io."""
+    with patch("app.routes.api.IPINFO_TOKEN", "test-token"):
+        # Direct peer 127.0.0.1 is private/loopback
+        resp_priv = trusted_client.get("/api/intel")
+        assert resp_priv.json()["error"] == "Private or non-routable IP address"
+
+        # RFC1918 forwarded IP
+        resp_rfc = trusted_client.get("/api/intel", headers={"x-forwarded-for": "10.0.0.5"})
+        assert resp_rfc.json()["error"] == "Private or non-routable IP address"
+
+        # Untrusted non-IP host ('testclient')
+        with TestClient(app) as default_client:
+            resp_invalid = default_client.get("/api/intel")
+            assert resp_invalid.json()["error"] == "Invalid IP address"
+
+        mock_async_client.assert_not_called()
+
+
+@patch("app.routes.api.httpx.AsyncClient")
+def test_api_intel_with_token(mock_async_client: Mock, trusted_client: TestClient) -> None:
+    """GET /api/intel with IPINFO_TOKEN should call ipinfo.io using Authorization Bearer header."""
     mock_response = Mock()
     mock_response.status_code = 200
-    mock_response.raise_for_status = Mock()  # No error
+    mock_response.raise_for_status = Mock()
     mock_response.json.return_value = {
         "org": "AS12345 Example Corp",
         "hostname": "example.com",
@@ -91,9 +123,8 @@ def test_api_intel_with_token(mock_async_client, client):
     mock_client_instance.__aenter__.return_value.get.return_value = mock_response
     mock_async_client.return_value = mock_client_instance
 
-    # Set token
     with patch("app.routes.api.IPINFO_TOKEN", "test-token"):
-        resp = client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
+        resp = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
         data = resp.json()
 
         assert data["source"] == "ipinfo.io"
@@ -101,36 +132,52 @@ def test_api_intel_with_token(mock_async_client, client):
         assert data["data"] is not None
         assert data["data"]["org"] == "AS12345 Example Corp"
 
-        # Verify HTTP call was made
+        # Token must be sent in Authorization header, NOT in URL query params
         mock_client_instance.__aenter__.return_value.get.assert_called_once_with(
             "https://ipinfo.io/8.8.8.8",
-            params={"token": "test-token"},
-            headers={"Accept": "application/json"},
+            headers={
+                "Accept": "application/json",
+                "Authorization": "Bearer test-token",
+            },
         )
 
 
 @patch("app.routes.api.httpx.AsyncClient")
-def test_api_intel_handles_http_error(mock_async_client, client):
-    """GET /api/intel should handle HTTP errors gracefully."""
+def test_api_intel_handles_http_error_without_leaking_exc(mock_async_client: Mock, trusted_client: TestClient) -> None:
+    """GET /api/intel returns a generic error message and never leaks raw exception text."""
+    mock_client_instance = AsyncMock()
+    mock_client_instance.__aenter__.return_value.get.side_effect = RuntimeError("internal secret details")
+    mock_async_client.return_value = mock_client_instance
+
+    with patch("app.routes.api.IPINFO_TOKEN", "test-token"):
+        resp = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
+        data = resp.json()
+
+        assert data["error"] == "IPinfo lookup failed"
+        assert "internal secret details" not in data["error"]
+
+
+@patch("app.routes.api.httpx.AsyncClient")
+def test_api_intel_handles_upstream_500(mock_async_client: Mock, trusted_client: TestClient) -> None:
+    """GET /api/intel handles non-429 HTTPStatusError generically."""
+    req = httpx.Request("GET", "https://ipinfo.io/8.8.8.8")
+    resp_500 = httpx.Response(502, request=req)
     mock_response = Mock()
-    mock_response.status_code = 429
-    mock_response.raise_for_status.side_effect = Exception("Rate limited")
-    # json may not be called, but we can set a dummy
-    mock_response.json.return_value = {}
+    mock_response.status_code = 502
+    mock_response.raise_for_status.side_effect = httpx.HTTPStatusError("Bad Gateway", request=req, response=resp_500)
 
     mock_client_instance = AsyncMock()
     mock_client_instance.__aenter__.return_value.get.return_value = mock_response
     mock_async_client.return_value = mock_client_instance
 
     with patch("app.routes.api.IPINFO_TOKEN", "test-token"):
-        resp = client.get("/api/intel")
+        resp = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
         data = resp.json()
 
-        assert "error" in data
-        assert data["error"] is not None
+        assert data["error"] == "IPinfo upstream error (HTTP 502)"
 
 
-def test_api_intel_caching(client):
+def test_api_intel_caching(trusted_client: TestClient) -> None:
     """GET /api/intel caches results for same IP."""
     from app.routes.api import IPINFO_CACHE
 
@@ -150,19 +197,15 @@ def test_api_intel_caching(client):
         mock_async_client.return_value = mock_client_instance
 
         with patch("app.routes.api.IPINFO_TOKEN", "test-token"):
-            # First call
-            resp1 = client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
+            resp1 = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
             assert resp1.status_code == 200
-            # Second call with same IP
-            resp2 = client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
+            resp2 = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
             assert resp2.status_code == 200
-            # Client should have been called only once
             assert mock_client_instance.__aenter__.return_value.get.call_count == 1
-            # Cache should contain IP
             assert "8.8.8.8" in IPINFO_CACHE
 
 
-def test_api_receive_endpoint(client):
+def test_api_receive_endpoint(client: TestClient) -> None:
     """POST /api/receive should accept JSON payload and return ok."""
     payload = {
         "fingerprint": "test_fp",
@@ -172,45 +215,61 @@ def test_api_receive_endpoint(client):
 
     resp = client.post("/api/receive", json=payload)
     assert resp.status_code == 200
-    data = resp.json()
-    assert data["status"] == "ok"
+    assert resp.json()["status"] == "ok"
 
 
-def test_api_receive_rejects_large_payload(client):
+def test_api_receive_rejects_large_payload(client: TestClient) -> None:
     """POST /api/receive should reject payloads larger than 128KB."""
-    # Create a payload larger than 128KB
-    large_payload = {"data": "x" * (200 * 1024)}  # 200KB > 128KB limit
-
+    large_payload = {"data": "x" * (200 * 1024)}
     resp = client.post("/api/receive", json=large_payload)
-    # Middleware returns 413, FastAPI validation returns 422
-    if resp.status_code not in (413, 422):
-        print(f"Unexpected status: {resp.status_code}, response: {resp.text[:200]}")
-    assert resp.status_code in (413, 422)
+    assert resp.status_code == 413
 
 
-def test_api_receive_requires_json(client):
+def test_api_receive_rejects_chunked_large_payload(client: TestClient) -> None:
+    """POST /api/receive enforces the 128KB cap even for chunked bodies without Content-Length."""
+
+    def chunk_stream() -> Iterator[bytes]:
+        yield b'{"data":"'
+        for _ in range(20):
+            yield b"x" * (10 * 1024)
+        yield b'"}'
+
+    resp = client.post(
+        "/api/receive",
+        content=chunk_stream(),
+        headers={"content-type": "application/json"},
+    )
+    assert resp.status_code == 413
+    assert resp.json()["detail"] == "Request body too large"
+
+
+def test_api_receive_handles_traversal_ip_header(trusted_client: TestClient) -> None:
+    """POST /api/receive with traversal CF-Connecting-IP must not escape STATE_DIR."""
+    resp = trusted_client.post(
+        "/api/receive",
+        headers={"cf-connecting-ip": "...."},
+        json={"type": "browser_observables", "data": {}},
+    )
+    assert resp.status_code == 200
+
+
+def test_api_receive_requires_json(client: TestClient) -> None:
     """POST /api/receive requires JSON content type."""
-    resp = client.post("/api/receive", data="not json")
-    # Should fail with 422 or 415
+    resp = client.post("/api/receive", content=b"not json")
     assert resp.status_code in (422, 415)
 
 
-def test_rate_limiting_on_api_endpoints(client):
+def test_rate_limiting_on_api_endpoints(client: TestClient) -> None:
     """API endpoints should have rate limiting applied."""
-    # Note: TestClient won't actually trigger rate limits since it's in-process
-    # But we can verify the decorators are present by checking response headers
     resp = client.get("/api/me")
-    # If rate limited, would return 429, but we just check endpoint works
     assert resp.status_code == 200
-
-    # Make multiple requests to see if rate limiting would trigger
     for _ in range(5):
         resp = client.get("/api/me")
         assert resp.status_code == 200
 
 
 @patch("app.routes.api.httpx.AsyncClient")
-def test_api_intel_rate_limit_429(mock_async_client, client):
+def test_api_intel_rate_limit_429(mock_async_client: Mock, trusted_client: TestClient) -> None:
     """GET /api/intel should parse IPinfo 429 rate limit responses gracefully."""
     mock_response = Mock()
     mock_response.status_code = 429
@@ -219,8 +278,8 @@ def test_api_intel_rate_limit_429(mock_async_client, client):
         "status": 429,
         "error": {
             "title": "Rate limit hit",
-            "message": "Sign up at ipinfo.io"
-        }
+            "message": "Sign up at ipinfo.io",
+        },
     }
 
     mock_client_instance = AsyncMock()
@@ -228,7 +287,7 @@ def test_api_intel_rate_limit_429(mock_async_client, client):
     mock_async_client.return_value = mock_client_instance
 
     with patch("app.routes.api.IPINFO_TOKEN", "test-token"):
-        resp = client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
+        resp = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
         data = resp.json()
 
         assert "error" in data
@@ -237,7 +296,7 @@ def test_api_intel_rate_limit_429(mock_async_client, client):
 
 
 @patch("app.routes.api.httpx.AsyncClient")
-def test_api_intel_rate_limit_json(mock_async_client, client):
+def test_api_intel_rate_limit_json(mock_async_client: Mock, trusted_client: TestClient) -> None:
     """GET /api/intel should handle rate limit blocks returned under 200 OK status code."""
     mock_response = Mock()
     mock_response.status_code = 200
@@ -246,8 +305,8 @@ def test_api_intel_rate_limit_json(mock_async_client, client):
         "status": 429,
         "error": {
             "title": "Rate limit hit",
-            "message": "Sign up at ipinfo.io"
-        }
+            "message": "Sign up at ipinfo.io",
+        },
     }
 
     mock_client_instance = AsyncMock()
@@ -255,7 +314,7 @@ def test_api_intel_rate_limit_json(mock_async_client, client):
     mock_async_client.return_value = mock_client_instance
 
     with patch("app.routes.api.IPINFO_TOKEN", "test-token"):
-        resp = client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
+        resp = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
         data = resp.json()
 
         assert "error" in data
@@ -263,12 +322,11 @@ def test_api_intel_rate_limit_json(mock_async_client, client):
 
 
 @patch("app.routes.api.httpx.AsyncClient")
-def test_api_intel_schema_drift(mock_async_client, client, caplog):
+def test_api_intel_schema_drift(mock_async_client: Mock, trusted_client: TestClient, caplog) -> None:
     """GET /api/intel should dynamically accept response fields and log missing or added keys."""
     mock_response = Mock()
     mock_response.status_code = 200
     mock_response.raise_for_status = Mock()
-    # Mock data lacks "city" and "postal" (missing), but contains "as_name" and "continent" (added)
     mock_response.json.return_value = {
         "ip": "8.8.8.8",
         "hostname": "google.com",
@@ -286,16 +344,13 @@ def test_api_intel_schema_drift(mock_async_client, client, caplog):
     mock_async_client.return_value = mock_client_instance
 
     with patch("app.routes.api.IPINFO_TOKEN", "test-token"):
-        resp = client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
+        resp = trusted_client.get("/api/intel", headers={"x-forwarded-for": "8.8.8.8"})
         data = resp.json()
 
         assert data["error"] is None
-        # Verify dynamic field copy
         assert data["data"]["as_name"] == "Google LLC"
         assert data["data"]["continent"] == "North America"
         assert "city" not in data["data"]
 
-        # Verify drift logging occurred
         assert any("ipinfo_missing_keys" in r.message for r in caplog.records)
         assert any("ipinfo_added_keys" in r.message for r in caplog.records)
-

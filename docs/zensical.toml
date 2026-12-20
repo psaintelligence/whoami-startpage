@@ -1,0 +1,93 @@
+[project]
+site_name = "PSA Intelligence Whoami Startpage"
+site_url = "https://psaintelligence.github.io/whoami-startpage/"
+site_author = "PSA Intelligence Pte Ltd"
+site_description = "Lightweight session health check tool showing what the internet sees about your browser and connection"
+repo_url = "https://github.com/psaintelligence/whoami-startpage"
+repo_name = "psaintelligence/whoami-startpage"
+copyright = "Copyright &copy; 2026 PSA Intelligence Pte Ltd"
+docs_dir = "docs"
+extra_css = ["assets/css/extra.css"]
+
+nav = [
+  { "Whoami Startpage" = [
+    { "Home" = "index.md" },
+    { "Architecture" = "architecture.md" },
+    { "Configuration" = "configuration.md" },
+    { "Development" = "development.md" },
+    { "License" = "license.md" },
+  ] },
+  { "GitHub" = "https://github.com/psaintelligence" },
+  { "PSA Intelligence" = "https://www.psaintelligence.com" },
+]
+
+[project.theme]
+variant = "classic"
+language = "en"
+features = [
+  "navigation.expand",
+  "navigation.top",
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "search.highlight",
+]
+
+[project.theme.font]
+text = "Roboto"
+code = "Roboto Mono"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "cyan"
+accent = "teal"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/psaintelligence/whoami-startpage"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+meta = {}
+
+[project.markdown_extensions.toc]
+permalink = true
+
+[project.markdown_extensions."pymdownx.inlinehilite"]
+[project.markdown_extensions."pymdownx.snippets"]
+[project.markdown_extensions."pymdownx.caret"]
+[project.markdown_extensions."pymdownx.details"]
+[project.markdown_extensions."pymdownx.keys"]
+[project.markdown_extensions."pymdownx.mark"]
+[project.markdown_extensions."pymdownx.smartsymbols"]
+[project.markdown_extensions."pymdownx.tilde"]
+
+[project.markdown_extensions."pymdownx.arithmatex"]
+generic = true
+
+[project.markdown_extensions."pymdownx.betterem"]
+smart_enable = "all"
+
+[project.markdown_extensions."pymdownx.highlight"]
+anchor_linenums = true
+line_spans = "__span"
+pygments_lang_class = true
+
+[project.markdown_extensions."pymdownx.emoji"]
+emoji_index = "zensical.extensions.emoji.twemoji"
+emoji_generator = "zensical.extensions.emoji.to_svg"
+
+[project.markdown_extensions."pymdownx.superfences"]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+
+[project.markdown_extensions."pymdownx.tabbed"]
+alternate_style = true
+
+[project.markdown_extensions."pymdownx.tasklist"]
+custom_checkbox = true

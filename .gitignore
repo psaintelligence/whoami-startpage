@@ -23,6 +23,7 @@ build/
 .pytest_cache/
 .ruff_cache/
 htmlcov/
+docs/.cache/
 docs/site/
 
 # Environment / secrets

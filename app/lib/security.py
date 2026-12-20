@@ -1,75 +1,108 @@
-from fastapi import Request, Response
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from starlette.middleware.base import BaseHTTPMiddleware
+from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_BODY_SIZE = 128 * 1024  # 128 KB
 
+_BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Middleware that adds security headers to all responses.
+_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data: "
+    "https://accounts.google.com https://www.google.com "
+    "https://login.live.com https://www.bing.com "
+    "https://www.facebook.com https://static.xx.fbcdn.net "
+    "https://twitter.com https://abs.twimg.com "
+    "https://my.telegram.org https://slack.com https://zoom.us "
+    "https://github.com https://www.amazon.com "
+    "https://www.reddit.com https://www.redditstatic.com "
+    "https://www.dropbox.com https://www.linkedin.com "
+    "https://www.instagram.com https://www.pinterest.com "
+    "https://open.spotify.com https://accounts.spotify.com "
+    "https://www.paypal.com; "
+    "connect-src 'self'; "
+    "base-uri 'self'; "
+    "form-action 'self';"
+)
 
-    Minimal security for a tool that demonstrates data exfiltration.
-    Headers are chosen to not interfere with the tool's educational purpose
-    while providing basic protection for production deployment.
+
+class SecurityHeadersMiddleware:
+    """ASGI middleware enforcing a true streaming body-size cap and security headers.
+
+    Security headers are intentionally calibrated for an educational demo that
+    observes fingerprinting, referrer leakage, and XS-Leaks while still blocking
+    unsafe inline scripts/styles, MIME sniffing, and oversized request bodies.
     """
 
-    async def dispatch(self, request: Request, call_next):
-        # Reject large request bodies to prevent DoS
-        if request.method in ("POST", "PUT", "PATCH"):
-            content_length = request.headers.get("content-length")
-            if content_length:
-                try:
-                    if int(content_length) > MAX_BODY_SIZE:
-                        from fastapi.responses import JSONResponse
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
 
-                        return JSONResponse(
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-Robots-Tag"] = "noindex, nofollow, nosnippet, noarchive"
+                headers["Content-Security-Policy"] = _CSP
+            await send(message)
+
+        method = scope.get("method", "")
+        if method in _BODY_METHODS:
+            # Fast-path check on Content-Length before reading any chunks
+            raw_headers = dict(scope.get("headers", ()))
+            content_length_bytes = raw_headers.get(b"content-length")
+            if content_length_bytes is not None:
+                try:
+                    if int(content_length_bytes.decode("latin-1")) > MAX_BODY_SIZE:
+                        response = JSONResponse(
                             status_code=413,
                             content={"detail": "Request body too large"},
                         )
+                        await response(scope, receive, send_with_headers)
+                        return
                 except ValueError:
-                    pass  # Invalid content-length, continue
+                    pass
 
-        response = await call_next(request)
+            # Stream and cap the actual body bytes (catches chunked transfer or spoofed Content-Length)
+            chunks: list[bytes] = []
+            bytes_received = 0
+            while True:
+                message = await receive()
+                msg_type = message["type"]
+                if msg_type == "http.disconnect":
+                    return
+                if msg_type != "http.request":
+                    continue
+                chunk = message.get("body", b"")
+                bytes_received += len(chunk)
+                if bytes_received > MAX_BODY_SIZE:
+                    response = JSONResponse(
+                        status_code=413,
+                        content={"detail": "Request body too large"},
+                    )
+                    await response(scope, receive, send_with_headers)
+                    return
+                chunks.append(chunk)
+                if not message.get("more_body", False):
+                    break
 
-        # Basic security headers that don't interfere with data collection demonstrations
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        # Discourage search engine indexing (educational tool, not for public search)
-        response.headers["X-Robots-Tag"] = "noindex, nofollow, nosnippet, noarchive"
+            body_bytes = b"".join(chunks)
+            body_sent = False
 
-        # Allow framing for demonstration purposes (clickjacking, etc.)
-        # response.headers["X-Frame-Options"] = "DENY"
+            async def replay_receive() -> Message:
+                nonlocal body_sent
+                if not body_sent:
+                    body_sent = True
+                    return {"type": "http.request", "body": body_bytes, "more_body": False}
+                return await receive()
 
-        # Allow referrer leakage for demonstration
-        # response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            await self.app(scope, replay_receive, send_with_headers)
+            return
 
-        # Don't restrict browser APIs needed for fingerprinting
-        # response.headers["Permissions-Policy"] = ("camera=(), microphone=(), geolocation=(), payment=(), interest-cohort=()")
-
-        # Allow cross-origin communication for demonstration
-        # response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-
-        # response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
-        # response.headers["X-DNS-Prefetch-Control"] = "off"
-        # Cross-Origin-Embedder-Policy omitted to allow external images for XS‑Leak
-
-        # Minimal CSP: allow what the tool needs, block obvious malicious content
-        # Use wildcards for login detection domains to avoid fingerprinting
-        csp = (
-            "default-src 'self'; "
-            "script-src 'self'; "
-            "style-src 'self'; "
-            "img-src 'self' data: https://accounts.google.com https://www.google.com https://login.live.com https://www.bing.com https://www.facebook.com https://static.xx.fbcdn.net https://twitter.com https://abs.twimg.com https://my.telegram.org https://slack.com https://zoom.us https://github.com https://www.amazon.com https://www.reddit.com https://www.redditstatic.com https://www.dropbox.com https://www.linkedin.com https://www.instagram.com https://www.pinterest.com https://open.spotify.com https://accounts.spotify.com https://www.paypal.com; "
-            "connect-src 'self'; "
-            # Allow framing for demonstration
-            # "frame-ancestors 'none'; "
-            "base-uri 'self'; "
-            "form-action 'self'; "
-            # "upgrade-insecure-requests; "
-            # "block-all-mixed-content;"
-        )
-        response.headers["Content-Security-Policy"] = csp
-
-        # HSTS would force HTTPS; site should be HTTPS anyway but we don't enforce
-        # response.headers["Strict-Transport-Security"] = ("max-age=31536000; includeSubDomains")
-
-        return response
+        await self.app(scope, receive, send_with_headers)

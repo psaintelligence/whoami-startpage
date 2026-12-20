@@ -1,60 +1,71 @@
 # whoami-startpage
 
-A lightweight, stateless session health check tool. Open it in your browser before you start browsing and see what the internet sees about you — your IP address, geolocation, ISP, TLS fingerprint, HTTP headers, browser properties, and whether any major platforms detect you as logged in.
+Maintained by **[PSA Intelligence](https://github.com/psaintelligence)** — *Pre-Alpha (early active development)*.
+
+A lightweight session health check tool. Open it in your browser before you start browsing and see what the internet sees about you — your IP address, geolocation, ISP, TLS fingerprint, HTTP headers, browser properties, storage counters, and whether any major platforms detect you as logged in.
 
 Designed to be clean and informative without the drama. Think of it as a medical chart, not a hacker terminal.
 
-Live at [whoami.threatpatrols.com](https://whoami.threatpatrols.com)
+Live demo: [whoami.threatpatrols.com](https://whoami.threatpatrols.com) · Documentation: [psaintelligence.github.io/whoami-startpage](https://psaintelligence.github.io/whoami-startpage/)
 
 ---
 
 ## What it reports
 
 **Instant (server-side on page load)**
-- IP address — resolved from Cloudflare headers when present, falling back to `X-Forwarded-For` or the direct connection
-- Country from two independent sources: Cloudflare edge (`cf-ipcountry`) and local MaxMind GeoLite2-City database — discrepancies between the two are themselves a signal
-- City and ASN/ISP from MaxMind GeoLite2 databases, updated automatically every 72 hours
-- TLS fingerprints: JA3 hash and JA4, injected by Cloudflare when it sits in front of the app
-- HTTP request headers: `User-Agent`, `Accept-Language`, `Sec-Fetch-*`
+- **IP address** — resolved from trusted reverse-proxy headers (`CF-Connecting-IP`, then `X-Forwarded-For`) when the direct peer is in `TRUSTED_PROXIES`, falling back to the direct connection IP.
+- **Country (dual-source)** — Cloudflare edge (`cf-ipcountry`) and local MaxMind GeoLite2-City database; discrepancies between the two are surfaced as a signal.
+- **City and ASN/ISP** — from local MaxMind GeoLite2 databases (`GeoLite2-City.mmdb`, `GeoLite2-ASN.mmdb`), refreshed automatically every 72 hours and hot-reloaded on update.
+- **TLS fingerprints** — JA3 hash and JA4 injected by Cloudflare when it sits in front of the app.
+- **HTTP request headers** — `User-Agent`, `Accept-Language`, `Accept`, `Accept-Encoding`, `Referer`, and `Sec-Fetch-*`.
 
 **Async (client-side after load)**
-- Browser properties: platform, language, screen resolution, colour depth, CPU core count, connection type, timezone, Do Not Track, cookie status
-- Browser fingerprint via [ThumbmarkJS](https://github.com/fingerprintjs/thumbmarkjs): browser, OS, and system attributes hash
-- Storage observables: tracks visit counters across cookies, localStorage, sessionStorage, IndexedDB, and Cache API to detect selective clearing behaviors
-- IP threat intelligence via [IPinfo.io](https://ipinfo.io): VPN, proxy, Tor, and hosting flag checks
-- Login detection via XS-Leak: infers whether you have an active session on Google, Microsoft, Facebook, and Twitter/X using image load timing
+- **Browser properties** — User-Agent Client Hints, platform, language, screen resolution, colour depth, CPU core count, device memory, connection type, timezone, Do Not Track, and cookie status.
+- **Privacy & bot signals** — viewport/outer window dimensions, touch points, PDF viewer, WebDriver detection, Global Privacy Control, media devices, and Permissions API states.
+- **Browser fingerprint** — [ThumbmarkJS](https://github.com/thumbmarkjs/thumbmarkjs) browser, OS, and system attributes hash (vendored and SHA-256 verified).
+- **Storage observables** — tracks independent visit counters across cookies, `localStorage`, `sessionStorage`, IndexedDB, Cache API, and favicon ETag cache revalidation to detect selective clearing behaviors.
+- **IP threat intelligence** — VPN, proxy, Tor, hosting flags, and org lookup via [IPinfo.io](https://ipinfo.io) (optional `IPINFO_TOKEN`, 24h cache, public IPs only).
+- **Login detection (XS-Leak)** — infers active sessions across 16 platforms (Google, Microsoft, Facebook, Twitter/X, Telegram, Slack, Zoom, GitHub, Amazon, Reddit, Dropbox, LinkedIn, Instagram, Pinterest, Spotify, and PayPal) using auth-gated image-redirect `onload`/`onerror` probing.
 
-All client-side data is `POST`ed to the backend for structured JSON logging only. Nothing is stored in a database.
+### State Persistence & Logging
+
+Client-side observables are `POST`ed to `POST /api/receive`, emitted as structured JSON logs to stdout, and persisted as partitioned JSON files under `STATE_DIR`:
+
+- Signed `wsp_uid` (`HLID`, HMAC-authenticated with `HLID_SECRET`) cookie visits (`visits.json`, capped at 1,000) and fingerprint snapshots (`fingerprints.json`, capped at 20).
+- Validated IPv4/IPv6 visit history (`ip/ipv4/...` and `ip/ipv6/...`, capped at 1,000 per IP).
+- ThumbmarkJS hash-to-cookie visit mappings (`thumbprintjs/...`, capped at 1,000 per hash).
+- Startup disk and inode health history (`app_state.json`).
 
 ---
 
 ## Architecture
 
-```
+```text
 Browser
    │
-   ├── GET /          → FastAPI renders HTML with Phase 1 data injected
-   ├── GET /api/me    → Phase 1 data as JSON
-   ├── GET /api/intel → External IP threat lookup (IPinfo.io)
-   └── POST /api/log-client → Accepts browser observables, storage counters, and ThumbmarkJS data, logs to stdout
+   ├── GET /              → FastAPI renders HTML with Phase 1 data injected + sets signed wsp_uid cookie
+   ├── GET /favicon.ico   → ETag-validated favicon for cache-persistence detection
+   ├── GET /api/me        → Phase 1 data as JSON
+   ├── GET /api/intel     → External IP threat lookup (IPinfo.io, Bearer auth, 24h cache)
+   └── POST /api/receive  → Logs client observables (JSON stdout) & persists bounded JSON state under STATE_DIR
 ```
 
-Two Docker services:
+Two Docker Compose services:
 
 | Service | Image | Role |
-|---|---|---|
-| `geoipupdate` | `maxmindinc/geoipupdate` | Downloads and refreshes MaxMind MMDB files into a shared volume |
-| `app` | Built from `Dockerfile` | FastAPI application, reads MMDB volume read-only |
+| --- | --- | --- |
+| `app` | Built from `Dockerfile` | FastAPI application (`127.0.0.1:8000`); mounts `maxmind_data` read-only at `/data/maxmind` and `./data` at `/data/state` |
+| `maxmind_data_update` | `maxmindinc/geoipupdate` (digest-pinned) | Downloads and refreshes MaxMind MMDB files every 72 hours into the `maxmind_data` volume |
 
-If Cloudflare sits in front of the app (tunnel, proxied DNS, or Workers), the `cf-*` headers populate automatically and enrich the output. The app runs correctly without Cloudflare — those fields simply show `—`.
+If Cloudflare sits in front of the app (tunnel, proxied DNS, or Workers) via a trusted proxy peer, the `cf-*` headers populate automatically and enrich the output. The app runs cleanly without Cloudflare — those fields simply show `—`.
 
 ---
 
 ## Prerequisites
 
-- Docker and Docker Compose
+- Docker and Docker Compose (or Python 3.13+ and [`uv`](https://docs.astral.sh/uv/) for local dev)
 - A free [MaxMind account](https://www.maxmind.com/en/geolite2/signup) for GeoIP database downloads
-- An [IPinfo.io](https://ipinfo.io) token for the IP threat intelligence card (optional — the card shows an error message if not configured)
+- An [IPinfo.io](https://ipinfo.io) token for the IP threat intelligence card (optional — the card degrades gracefully if not configured)
 
 ---
 
@@ -66,145 +77,55 @@ Copy `.env.example` to `.env` and fill in your values:
 cp .env.example .env
 ```
 
-```ini
-# MaxMind GeoLite2 credentials — https://www.maxmind.com/en/geolite2/signup
-MAXMIND_ACCOUNT_ID=123456
-MAXMIND_LICENSE_KEY=xxxxxxxxxxxxxxxxxxxx
-
-# IPinfo.io token — optional, enables the IP Intel card
-IPINFO_TOKEN=xxxxxxxxxxxxxxxxxxxx
-```
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MAXMIND_ACCOUNT_ID` | *(unset)* | MaxMind account ID for `maxmind_data_update` |
+| `MAXMIND_LICENSE_KEY` | *(unset)* | MaxMind license key for `maxmind_data_update` |
+| `MMDB_DIR` | `/data/maxmind` | Directory containing `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` |
+| `STATE_DIR` | `/data` (or `./data` locally) | Directory for partitioned JSON visit/fingerprint state (`./data` mounted to `/data/state` in Compose) |
+| `IPINFO_TOKEN` | `""` | Optional IPinfo.io API token (sent via `Authorization: Bearer`) |
+| `HLID_SECRET` | *(ephemeral CSPRNG)* | HMAC secret for signing `wsp_uid` cookies (min 16 chars; generate with `openssl rand -base64 32`) |
+| `ALLOWED_HOSTS` | `*` | Comma-separated Host header allowlist for `TrustedHostMiddleware` (set to your hostname in production) |
+| `TRUSTED_PROXIES` | Loopback + RFC1918 + ULA | Comma-separated proxy CIDRs trusted to supply `CF-Connecting-IP`, `X-Forwarded-For`, and `X-Forwarded-Proto` |
+| `COOKIE_SECURE` | `auto` | Cookie `Secure` attribute policy (`auto` detects HTTPS / trusted `X-Forwarded-Proto`, or force `true`/`false`) |
 
 ---
 
-## Running in production
+## Running with Docker Compose
 
 ```bash
 docker compose up -d
 ```
 
-Note: The `geoipupdate` service is commented out by default in `docker-compose.yml`. Uncomment it to enable automatic MaxMind database updates.
+On first start, `maxmind_data_update` downloads `GeoLite2-City.mmdb`, `GeoLite2-Country.mmdb`, and `GeoLite2-ASN.mmdb` into the `maxmind_data` volume. The `app` container mounts `maxmind_data` read-only at `/data/maxmind`, persists JSON state to `./data` (`/data/state`), and binds exclusively to `http://127.0.0.1:8000` for your reverse proxy or Cloudflare tunnel.
 
-On first start the `geoipupdate` container downloads `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` into a named Docker volume. The `app` container mounts that volume read-only. Databases are refreshed automatically every 72 hours — MaxMind publishes updates twice a week.
-
-The app listens on `http://localhost:8000`. Put your reverse proxy or Cloudflare tunnel in front of it as needed.
-
-To follow logs:
+Follow structured JSON logs:
 
 ```bash
 docker compose logs -f app
 ```
 
-Logs are structured JSON, one object per line:
+---
 
-```json
-{"timestamp": "2026-04-12T10:00:00Z", "level": "INFO", "message": "page_load", "client_ip": "1.2.3.4", "ja3_hash": "abc123", "ja4": "t13d..."}
+## Development & Testing
+
+This project uses [`uv`](https://docs.astral.sh/uv/) with isolated virtual environments stored **strictly outside the repository** (`~/.local/venvs/whoami-startpage` and `~/.local/venvs/whoami-startpage-docs`). Never create a local `.venv/`.
+
+```bash
+make dev-setup   # fetch & SHA-256 verify ThumbmarkJS + sync dev dependencies
+make lint        # ruff check + ruff format --check
+make typecheck   # basedpyright (standard mode)
+make test        # run pytest suite
+make docs-build  # build Zensical docs site (--clean --strict)
+make run         # start local dev server on 127.0.0.1:8000 with hot-reload
+make clean       # remove caches and build artifacts
 ```
+
+If you use [direnv](https://direnv.net/), `.envrc` sets `UV_PROJECT_ENVIRONMENT`, `UV_CACHE_DIR`, and `UV_LINK_MODE=copy` automatically after `direnv allow`.
 
 ---
 
-## Running in development
+## Security & License
 
-This project uses [uv](https://docs.astral.sh/uv/) for dependency management. The virtual environment is stored **outside the project root** to keep the working directory clean.
-
-### Virtual environment location
-
-`.envrc` sets `UV_PROJECT_ENVIRONMENT` so uv never creates a `.venv` inside the project:
-
-```
-UV_PROJECT_ENVIRONMENT=~/.local/venvs/whoami-startpage
-```
-
-If you use [direnv](https://direnv.net/), allow the file once and it is handled automatically for every subsequent command:
-
-```bash
-direnv allow
-```
-
-Without direnv, export the variable manually before running any `uv` command:
-
-```bash
-export UV_PROJECT_ENVIRONMENT=~/.local/venvs/whoami-startpage
-```
-
-### Install dependencies
-
-```bash
-make sync
-```
-
-This creates (or updates) the virtual environment at `~/.local/venvs/whoami-startpage` and installs all dependencies from `uv.lock`.
-
-### GeoIP databases
-
-For GeoIP to work locally you need the MMDB files on disk. The quickest way is to run just the `geoipupdate` container and point the app at its volume:
-
-```bash
-# Start only the geoipupdate container
-docker compose up -d geoipupdate
-
-# Find the volume mount path
-docker volume inspect wsp_geoip_data --format '{{ .Mountpoint }}'
-```
-
-### Run the app
-
-```bash
-export MMDB_DIR=$(docker volume inspect wsp_geoip_data --format '{{ .Mountpoint }}')
-export IPINFO_TOKEN=your_token_here   # optional
-
-uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-The app is then available at `http://localhost:8000`. Hot-reload is active — changes to `app/` take effect immediately.
-
-If you do not have MaxMind credentials, the GeoIP rows will display `—` and the app remains fully functional otherwise.
-
----
-
-## Project layout
-
-```
-whoami-startpage/
-├── app/
-│   ├── main.py          # FastAPI application — routes, GeoIP lookups, logging
-│   ├── lib/             # Supporting modules (config, geoip, logger, rate_limit, security)
-│   ├── routes/          # API route handlers
-│   ├── templates/       # Jinja2 templates for components and main page
-│   │   ├── index.html   # Main page template
-│   │   └── component-*.html # Individual component templates
-│   └── static/          # Static assets (CSS, JS, images)
-│       ├── css/         # Stylesheets
-│       ├── img/         # SVG icons for login detection
-│       └── js/          # JavaScript files for client-side functionality
-│           ├── utils.js             # Shared DOM helpers
-│           ├── browser-observables.js # Navigator/screen properties collection
-│           ├── ipinfo-intel.js      # IP threat intelligence fetching
-│           ├── login-detection.js   # XS-Leak login detection
-│           ├── storage-observables.js # Storage mechanism tracking
-│           ├── thumbmark.umd.js     # ThumbmarkJS library (UMD build)
-│           └── thumbmark-init.js    # ThumbmarkJS initialization and fingerprinting
-├── .env.example          # Environment variable template
-├── .envrc               # Sets UV_PROJECT_ENVIRONMENT — venv lives at ~/.local/venvs/whoami-startpage
-├── .gitignore
-├── docker-compose.yml    # Production service definitions
-├── Dockerfile            # Python 3.13 slim + uv
-├── pyproject.toml        # Project metadata and dependencies
-└── uv.lock              # Pinned dependency lockfile
-```
-
----
-
-## Cloudflare integration
-
-The app reads the following Cloudflare headers when present:
-
-| Header | Used for |
-|---|---|
-| `CF-Connecting-IP` | True client IP (bypasses proxies) |
-| `cf-ipcountry` | Country code from Cloudflare edge |
-| `cf-ja3-hash` | JA3 TLS fingerprint |
-| `cf-ja4` | JA4 TLS fingerprint |
-| `CF-Ray` | Request trace ID |
-
-None of these are required. When absent, the app falls back gracefully — IP from `X-Forwarded-For` or the direct connection, country from GeoLite2 only, fingerprint fields blank.
+- **Security:** Report security issues privately via the repository's security advisories or contact `ndejong@psaintelligence.com`.
+- **License:** Licensed under the [Apache License 2.0](LICENSE).

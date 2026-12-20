@@ -1,37 +1,55 @@
-FROM python:3.13-slim
+# syntax=docker/dockerfile:1
 
-# Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+
+LABEL org.opencontainers.image.title="whoami-startpage" \
+      org.opencontainers.image.description="Session health check — see what the internet sees about you" \
+      org.opencontainers.image.url="https://github.com/psaintelligence/whoami-startpage" \
+      org.opencontainers.image.source="https://github.com/psaintelligence/whoami-startpage" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.authors="Nicholas de Jong <ndejong@psaintelligence.com>"
+
+# Install pinned uv binary
+COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /uvx /bin/
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_NO_CACHE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
 
-# Install Python dependencies — cached layer, only rebuilds when pyproject.toml changes
-COPY pyproject.toml .
-RUN mkdir -p app && touch app/__init__.py && \
-    uv pip install --system --no-cache .
+# Install locked production dependencies first for Docker layer caching
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
 
-# Install curl for vendored JS asset download
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy application source
+# Copy application source and package metadata
+COPY README.md ./
 COPY app/ ./app/
+RUN uv sync --locked --no-dev
 
-# Vendor third-party JS assets — must come AFTER COPY so downloads are not overwritten
+# Vendor and SHA-256 verify ThumbmarkJS without installing curl into the runtime image
 # ThumbmarkJS — https://github.com/thumbmarkjs/thumbmarkjs
 ARG THUMBMARK_VERSION=1.10.0
-RUN curl -fsSL "https://cdn.jsdelivr.net/npm/@thumbmarkjs/thumbmarkjs@${THUMBMARK_VERSION}/dist/thumbmark.umd.js" \
-    -o app/static/js/thumbmark.umd.js
+ARG THUMBMARK_SHA256=5ada488a4a77730944f5e76b0d4590b4caedf74893ebc362eb6e606f301bc0d8
+RUN python3 -c '\
+import hashlib, pathlib, sys, urllib.request; \
+ver = sys.argv[1]; expected = sys.argv[2]; \
+url = f"https://cdn.jsdelivr.net/npm/@thumbmarkjs/thumbmarkjs@{ver}/dist/thumbmark.umd.js"; \
+data = urllib.request.urlopen(url, timeout=30).read(); \
+actual = hashlib.sha256(data).hexdigest(); \
+assert actual == expected, f"SHA-256 mismatch: expected {expected}, got {actual}"; \
+pathlib.Path("app/static/js/thumbmark.umd.js").write_bytes(data)' \
+    "${THUMBMARK_VERSION}" "${THUMBMARK_SHA256}"
 
-# Create non‑root user and set permissions
-# UID 1000 matches typical first non‑system user on Linux hosts
-RUN mkdir -p /data && \
-    useradd -m -u 1000 appuser && \
-    chown -R appuser:appuser /app && \
-    chown -R appuser:appuser /data
+# Create non-root user and set directory permissions
+RUN mkdir -p /data/state /data/maxmind && \
+    useradd --create-home --uid 1000 --shell /usr/sbin/nologin appuser && \
+    chown -R appuser:appuser /app /data
 
-USER appuser
+USER 1000:1000
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

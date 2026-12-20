@@ -1,5 +1,5 @@
 
-# `.agent/` — Agent Configuration
+# `.agents/` — Agent Configuration
 
 This directory governs agent behaviour for the `whoami-startpage` project. It contains four subdirectories:
 
@@ -71,7 +71,7 @@ Build a lightweight, stateless, high-performance web application that serves as 
 
 **Design Philosophy:**
 * **Speed First:** The initial page load and top-line data must be instantaneous. Slower tasks must run asynchronously without blocking the UI.
-* **Stateless:** No user state, profiles, or history stored in a database.
+* **Lightweight JSON state:** Bounded, partitioned JSON files under `STATE_DIR` (cookie visits/fingerprints via signed `wsp_uid` HLID cookies, validated IP visits, ThumbmarkJS mappings, and startup disk/inode health); no relational database.
 * **Clean UI:** Bright, modern, purely informational (resembling a clean medical chart or analytics dashboard). **Strictly avoid** "dark web," "hacker," or "spooky" themes.
 
 ### 2. Tech Stack & Infrastructure
@@ -103,14 +103,14 @@ After page load, vanilla JS gathers:
 * **Browser APIs** — `navigator` properties (language, hardware concurrency, platform, connection type) and `screen` properties (resolution, color depth).
 * **Storage APIs** — `localStorage`, `sessionStorage`, `indexedDB`, cookie count.
 * **ThumbmarkJS** — vendored fingerprinting library generating a browser fingerprint.
-* **Data Submission** — the frontend `POST`s results to `/api/log-client` strictly for JSON logging (no persistence).
+* **Data Submission** — the frontend `POST`s results to `POST /api/receive` for structured JSON logging and bounded JSON persistence under `STATE_DIR`.
 
 #### Phase 3: External Intel & XS-Leaks (async frontend/backend)
 
 These checks take time and populate skeleton placeholders:
 
 * **Deep IP Intel** — frontend calls `/api/intel`; FastAPI queries ipinfo.io asynchronously (24h cache) for VPN/Tor/Proxy/ASN data.
-* **Login Detection (XS-Leaks)** — hidden `<img>` tags load auth-gated URLs with a redirect-to-favicon parameter. Active session → redirect to image → `onload`. No session → login page/404 → `onerror`. Platforms: Google, Microsoft, Facebook, Twitter/X, Telegram, Slack, Zoom, GitHub, Amazon, Reddit, Dropbox.
+* **Login Detection (XS-Leaks)** — temporary hidden `<img>` tags load auth-gated URLs with a redirect-to-favicon parameter and clean up after settling. Active session → redirect to image → `onload`. No session → login page/404 → `onerror`. Platforms (16): Google, Microsoft, Facebook, Twitter/X, Telegram, Slack, Zoom, GitHub, Amazon, Reddit, Dropbox, LinkedIn, Instagram, Pinterest, Spotify, PayPal.
 
 ### 4. Backend Architecture & API Routes
 
@@ -119,28 +119,32 @@ These checks take time and populate skeleton placeholders:
 1. `GET /` — serves the main HTML page with Phase 1 data rendered server-side into Jinja2 templates.
 2. `GET /api/me` — returns Phase 1 data as JSON.
 3. `GET /api/intel` — triggers ipinfo.io lookup (cached, optional token).
-4. `POST /api/log-client` — accepts client-side observables and writes them as structured JSON logs.
+4. `POST /api/receive` — accepts client-side observables, writes structured JSON logs, and updates bounded JSON state under `STATE_DIR`.
 
 **Logging Standard:**
-All FastAPI logs and `/api/log-client` use `python-json-logger`. Logs include `timestamp`, `level`, `client_ip` (from CF header), `ja3_hash`, and the message/payload.
+All FastAPI logs and `/api/receive` use `python-json-logger`. Logs include `timestamp`, `level`, `client_ip`, `ja3_hash`, and the message/payload.
 
 ### 5. Docker & Environment Configuration
 
 `docker-compose.yml` defines:
 
 1. `app` — FastAPI backend.
-    * Built from `Dockerfile`.
-    * Mounts local MaxMind `.mmdb` files via volume.
-    * Exposes port 8000 internally.
-2. `cloudflared` — Cloudflare Tunnel sidecar for public HTTPS access.
+    * Built from `Dockerfile` (digest-pinned Python 3.13 slim + `uv sync --locked --no-dev`).
+    * Mounts `maxmind_data` read-only at `/data/maxmind` and `./data` at `/data/state`.
+    * Binds to `127.0.0.1:8000`.
+2. `maxmind_data_update` — digest-pinned `maxmindinc/geoipupdate` container refreshing GeoLite2 databases every 72 hours.
 
 ### 6. Common Make Targets
 
 ```bash
 make dev-setup    # vendor assets + uv sync
-make vendor       # fetch thumbmark.umd.js
-make sync         # ./scripts/uv-exec sync --extra test
-make run          # dev server on 127.0.0.1:8000 with hot-reload
+make vendor       # fetch & SHA-256 verify thumbmark.umd.js
+make sync         # ./scripts/uv-exec sync --group dev
+make lint         # ruff check + ruff format --check
+make typecheck    # basedpyright
 make test         # pytest suite
+make docs-build   # zensical build --clean --strict
+make run          # dev server on 127.0.0.1:8000 with hot-reload
+make clean        # remove caches and build artifacts
 make help         # show targets
 ```

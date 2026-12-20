@@ -1,14 +1,14 @@
-"""Test rate limiting functionality."""
+"""Test rate limiting and centralized client IP extraction."""
 
-import pytest
 from unittest.mock import Mock
 
-from app.lib.rate_limit import get_client_ip, limiter
-from fastapi import Request
+from fastapi.testclient import TestClient
+
+from app.lib.rate_limit import API_HEAVY, API_LIGHT, PAGE, STATIC, get_client_ip, limiter
 
 
-def test_get_client_ip_with_cloudflare_header():
-    """IP extraction should prioritize cf-connecting-ip."""
+def test_get_client_ip_with_cloudflare_header() -> None:
+    """IP extraction prioritizes cf-connecting-ip from a trusted proxy."""
     mock_request = Mock()
     mock_request.headers = {
         "cf-connecting-ip": "1.2.3.4",
@@ -16,92 +16,90 @@ def test_get_client_ip_with_cloudflare_header():
     }
     mock_request.client = Mock(host="10.0.0.1")
 
-    ip = get_client_ip(mock_request)
-    assert ip == "1.2.3.4"
+    assert get_client_ip(mock_request) == "1.2.3.4"
 
 
-def test_get_client_ip_with_x_forwarded_for():
-    """IP extraction should use x-forwarded-for if Cloudflare header absent."""
+def test_get_client_ip_with_x_forwarded_for() -> None:
+    """IP extraction uses x-forwarded-for from a trusted proxy when Cloudflare header absent."""
     mock_request = Mock()
     mock_request.headers = {
         "x-forwarded-for": "5.6.7.8, 9.10.11.12",
     }
     mock_request.client = Mock(host="10.0.0.1")
 
-    ip = get_client_ip(mock_request)
-    assert ip == "5.6.7.8"  # First IP in list
+    assert get_client_ip(mock_request) == "5.6.7.8"
 
 
-def test_get_client_ip_with_x_forwarded_for_malformed():
-    """IP extraction should handle malformed x-forwarded-for."""
+def test_get_client_ip_ignores_untrusted_peer_headers() -> None:
+    """Proxy headers from an untrusted direct peer are ignored."""
+    mock_request = Mock()
+    mock_request.headers = {
+        "cf-connecting-ip": "1.2.3.4",
+        "x-forwarded-for": "5.6.7.8",
+    }
+    mock_request.client = Mock(host="198.51.100.42")
+
+    assert get_client_ip(mock_request) == "198.51.100.42"
+
+
+def test_get_client_ip_rejects_malformed_cf_header() -> None:
+    """Malformed CF-Connecting-IP values fall back to valid XFF or peer IP."""
+    mock_request = Mock()
+    mock_request.headers = {
+        "cf-connecting-ip": "../../etc/passwd",
+        "x-forwarded-for": "5.6.7.8",
+    }
+    mock_request.client = Mock(host="10.0.0.1")
+
+    assert get_client_ip(mock_request) == "5.6.7.8"
+
+
+def test_get_client_ip_with_x_forwarded_for_malformed() -> None:
+    """IP extraction falls back to client.host on malformed x-forwarded-for."""
     mock_request = Mock()
     mock_request.headers = {
         "x-forwarded-for": "  ",
     }
     mock_request.client = Mock(host="10.0.0.1")
 
-    ip = get_client_ip(mock_request)
-    assert ip == "10.0.0.1"  # Falls back to client.host
+    assert get_client_ip(mock_request) == "10.0.0.1"
 
 
-def test_get_client_ip_with_client_host():
-    """IP extraction should fall back to client.host."""
+def test_get_client_ip_with_client_host() -> None:
+    """IP extraction falls back to client.host."""
     mock_request = Mock()
     mock_request.headers = {}
     mock_request.client = Mock(host="10.0.0.1")
 
-    ip = get_client_ip(mock_request)
-    assert ip == "10.0.0.1"
+    assert get_client_ip(mock_request) == "10.0.0.1"
 
 
-def test_get_client_ip_with_no_client():
-    """IP extraction should return 'unknown' if no client."""
+def test_get_client_ip_with_no_client() -> None:
+    """IP extraction returns 'unknown' if no client."""
     mock_request = Mock()
     mock_request.headers = {}
     mock_request.client = None
 
-    ip = get_client_ip(mock_request)
-    assert ip == "unknown"
+    assert get_client_ip(mock_request) == "unknown"
 
 
-def test_rate_limit_presets():
-    """Rate limit presets should be defined."""
-    from app.lib.rate_limit import API_LIGHT, API_HEAVY, PAGE, STATIC
-
+def test_rate_limit_presets() -> None:
+    """Rate limit presets should be defined with heavier limit stricter than light."""
     assert API_LIGHT == "60/minute"
     assert API_HEAVY == "30/minute"
     assert PAGE == "30/minute"
     assert STATIC == "120/minute"
 
 
-def test_limiter_initialized():
-    """Rate limiter should be initialized with key_func."""
+def test_limiter_initialized() -> None:
+    """Rate limiter should be initialized with centralized get_client_ip."""
     assert limiter._key_func == get_client_ip
-    # Default limits should be set
     assert limiter._default_limits is not None
 
 
-# Note: Actually testing rate limiting behavior is more complex
-# as it involves state and Redis/memory storage. We're testing
-# the configuration and IP extraction logic here.
-
-
-def test_rate_limiting_on_different_endpoints(client):
-    """Different endpoints should have different rate limits (configuration)."""
-    # This test just verifies endpoints are decorated (they return 200)
-    # Actual rate limiting would require hitting limits
-
-    # Root page
-    resp = client.get("/")
-    assert resp.status_code == 200
-
-    # API endpoints
-    resp = client.get("/api/me")
-    assert resp.status_code == 200
-
-    resp = client.get("/api/intel")
-    assert resp.status_code == 200
-
-    # Static file (if exists)
-    resp = client.get("/static/css/style.css")
-    # Might be 404 in test, but that's OK
+def test_rate_limiting_on_different_endpoints(client: TestClient) -> None:
+    """Decorated endpoints respond normally under rate limit."""
+    assert client.get("/").status_code == 200
+    assert client.get("/api/me").status_code == 200
+    assert client.get("/api/intel").status_code == 200
+    client.get("/static/css/style.css")

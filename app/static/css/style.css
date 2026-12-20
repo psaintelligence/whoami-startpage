@@ -310,3 +310,5 @@ body {
 .kv--mt { margin-top: 12px; }
 .kv-val--small { font-size: 0.72rem; }
 .row-span-2 { grid-row: span 2; }
+.card-status { font-size: 0.8rem; color: var(--text-muted); }
+.probe-hidden { display: none; }

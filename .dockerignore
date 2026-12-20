@@ -1,0 +1,44 @@
+# Git & CI
+.git
+.gitignore
+.github
+.agents
+_dev
+
+# Secrets & local state
+.env
+.env.*
+!.env.example
+.envrc
+data/
+
+# Virtual environments & caches
+.venv/
+venv/
+env/
+.uv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Docs & tests
+docs/
+tests/
+scripts/
+
+# Vendored assets (fetched & SHA-256 verified during Docker build)
+app/static/js/thumbmark.umd.js
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store

@@ -1,21 +1,28 @@
-from pathlib import Path
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.lib import config
+from app.lib.geoip import close_readers
+from app.lib.rate_limit import init_rate_limiter
+from app.lib.security import SecurityHeadersMiddleware
+from app.lib.state import record_startup_health
 from app.routes.api import router as api_router
 from app.routes.pages import router as pages_router
-from app.lib.security import SecurityHeadersMiddleware
-from app.lib.rate_limit import init_rate_limiter
 
-from app.lib.state import record_startup_health
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     record_startup_health()
-    yield
+    try:
+        yield
+    finally:
+        close_readers()
+
 
 app = FastAPI(title="whoami-startpage", lifespan=lifespan)
 
@@ -23,15 +30,11 @@ app = FastAPI(title="whoami-startpage", lifespan=lifespan)
 init_rate_limiter(app)
 
 # Security middleware
-# TrustedHostMiddleware ensures host header matches allowed hosts
-# In production behind Cloudflare, we can restrict to known hosts
-# For now allow any host, but could be tightened.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["*"])
+# TrustedHostMiddleware restricts Host header values via ALLOWED_HOSTS env var
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.ALLOWED_HOSTS)
 app.add_middleware(SecurityHeadersMiddleware)
 
-app.mount(
-    "/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static"
-)
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 app.include_router(pages_router)
 app.include_router(api_router)

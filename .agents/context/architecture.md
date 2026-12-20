@@ -6,10 +6,10 @@ Guidance for AI coding agents working in the `whoami-startpage` repository.
 
 ## Documentation Hierarchy
 
-1. **`.agent/README.md`** — Agent index, active rules, skills, workflows, and project spec.
-2. **`.agent/rules/*.md`** — Hard constraints (must always be obeyed).
-3. **`.agent/context/*.md`** — Project context and architectural rationale (this file).
-4. **`.agent/workflows/*.md`** — Step-by-step procedures for common tasks.
+1. **`.agents/README.md`** — Agent index, active rules, skills, workflows, and project spec.
+2. **`.agents/rules/*.md`** — Hard constraints (must always be obeyed).
+3. **`.agents/context/*.md`** — Project context and architectural rationale (this file).
+4. **`.agents/workflows/*.md`** — Step-by-step procedures for common tasks.
 5. **`README.md`** (project root) — Human-readable overview and setup.
 
 When documentation conflicts, rules > context > workflows > project README.
@@ -18,17 +18,17 @@ When documentation conflicts, rules > context > workflows > project README.
 
 ## Project Overview
 
-`whoami-startpage` is a **stateless, single-page "session health check" start page**.
+`whoami-startpage` is a **single-page "session health check" start page**.
 It shows the user what the internet can observe about their browser session:
-IP address, HTTP/TLS fingerprint data, GeoIP/ASN, browser observables, and
-client-side login-status inferences (XS-Leak demo).
+IP address, HTTP/TLS fingerprint data, GeoIP/ASN, browser observables, storage counters,
+and client-side login-status inferences (XS-Leak demo).
 
 Key properties:
 
-- **Stateless.** No database, no profiles, no history. Everything is computed on the fly from the current request or ephemeral caches.
+- **Lightweight JSON state persistence (no database server).** Visits, fingerprint snapshots, IP/cookie correlations, and startup disk/inode metrics are persisted atomically as bounded, partitioned JSON files under `STATE_DIR` (backed by HMAC-signed `wsp_uid` HLID cookies).
 - **Speed-first.** Phase 1 data is rendered synchronously with the initial HTML. Slower checks run asynchronously via JS/fetch and fill in skeleton placeholders.
 - **Clean UI.** Bright, modern, purely informational. No "hacker/dark web" aesthetic.
-- **Educational security demo.** Some headers (frame-ancestors, referrer-policy, strict CSP) are intentionally relaxed so the tool can demonstrate how fingerprinting/XS-Leaks work.
+- **Educational security demo.** Some headers (frame-ancestors, referrer-policy) are intentionally relaxed so the tool can demonstrate fingerprinting/XS-Leaks while enforcing `script-src 'self'`, `style-src 'self'`, `X-Content-Type-Options: nosniff`, `TrustedHostMiddleware`, and a true streaming 128 KB body limit.
 
 ---
 
@@ -37,8 +37,8 @@ Key properties:
 1. **Minimal dependencies.** Prefer Python stdlib + FastAPI + small, focused libraries. Frontend is vanilla JS/CSS; no SPA framework.
 2. **Synchronous where latency matters, async where I/O matters.**
    - Server-side request parsing, GeoIP lookup, and template rendering are synchronous so the first byte is fast.
-   - External IP intel (`ipinfo.io`) is async and cached.
-3. **Defense in depth for the *tool*, not against it.** Security headers deliberately allow the demo behavior (external images, framing, referrer leakage) while still blocking obvious malicious vectors (mixed content, unsafe inline scripts).
+   - External IP intel (`ipinfo.io`) and JSON file writes (`asyncio.to_thread`) are async.
+3. **Defense in depth for the *tool*, not against it.** Security headers allow the demo behavior (external images from probed login domains, framing, referrer leakage) while blocking XSS, inline style injection, proxy header spoofing, path traversal, and body-size DoS.
 4. **Python 3.13 modern syntax.** Native unions (`X | None`), built-in generics (`list[X]`, `dict[K, V]`), no `from __future__ import annotations`.
 5. **No local `.venv`.** Virtual environment lives at `${HOME}/.local/venvs/whoami-startpage`; uv cache at `/tmp/.uv-cache-whoami-startpage`.
 
@@ -49,24 +49,26 @@ Key properties:
 ### Core Infrastructure
 
 | Layer | Choice | Notes |
-|---|---|---|
+| --- | --- | --- |
 | Language | Python 3.13+ | `.python-version` pins `3.13`; `pyproject.toml` enforces `>=3.13`. |
-| Web framework | FastAPI 0.115.5 | `app/main.py` mounts static files, wires routers + middleware. |
+| Web framework | FastAPI | `app/main.py` manages lifespan, mounts static files, wires routers + middleware. |
 | Server | Uvicorn | Standard ASGI server; reload in dev. |
 | Templating | Jinja2 | `app/templates/` HTML components + `index.html`. |
 | Static assets | Vanilla JS/CSS | `app/static/js/` and `app/static/css/`. |
-| GeoIP | geoip2 + local MaxMind MMDB | `MMDB_DIR` env points to `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`. |
-| IP intel | ipinfo.io (optional) | `IPINFO_TOKEN` env; async, 24h cache. Degrades gracefully if absent. |
-| Rate limiting | slowapi / limits | Per-endpoint tiers (`PAGE`, `API_LIGHT`, `API_HEAVY`). |
-| Logging | python-json-logger | Structured JSON to stdout with `timestamp`, `level`, `client_ip`, `ja3_hash`, etc. |
+| GeoIP | `geoip2` + local MaxMind MMDB | `MMDB_DIR` (default `/data/maxmind`) with `mtime`/`ino` hot-reload and shutdown cleanup. |
+| IP intel | ipinfo.io (optional) | `IPINFO_TOKEN` via `Authorization: Bearer`; public IPs only, 24h TTL cache. |
+| State persistence | Partitioned JSON + `hlid` | `STATE_DIR`; atomic temp-file writes, weak-referenced locks, strict path validation. |
+| Rate limiting | `slowapi` / `limits` | Per-endpoint tiers (`PAGE` 30/min, `API_LIGHT` 60/min on `/api/me` & `/api/receive`, `API_HEAVY` 30/min on `/api/intel`). |
+| Logging | `python-json-logger` | Structured JSON to stdout with `timestamp`, `level`, `client_ip`, `ja3_hash`, etc. |
 
 ### Development Tooling
 
 | Tool | Purpose | Config |
-|---|---|---|
-| `uv` | Package management / virtual env | No local `.venv`; wrapper at `scripts/uv-exec`. |
+| --- | --- | --- |
+| `uv` | Package management / virtual env | No local `.venv`; wrapper at `scripts/uv-exec`; 14-day `exclude-newer`. |
 | `ruff` | Linter & formatter | `target-version = "py313"`, `line-length = 120`. |
-| `pytest` + `pytest-asyncio` | Test runner | `tests/` mirrors `app/` structure. |
+| `basedpyright` | Static type checking | `typeCheckingMode = "standard"` across `app` and `tests`. |
+| `pytest` + `pytest-asyncio` | Test runner | `tests/` mirrors `app/` structure (108 tests). |
 
 ---
 
@@ -76,33 +78,37 @@ Key properties:
 whoami-startpage/
 ├── app/
 │   ├── __init__.py
-│   ├── main.py                 # FastAPI factory, middleware, static mount, routers
+│   ├── main.py                 # FastAPI app, lifespan (startup health + GeoIP cleanup), middleware, routers
 │   ├── routes/
 │   │   ├── __init__.py         # extract_phase1() shared by pages & API
-│   │   ├── pages.py            # GET / (Jinja2 render + SVG icon injection)
-│   │   └── api.py              # /api/me, /api/intel, /api/log-client
+│   │   ├── pages.py            # GET /, GET /favicon.ico (Jinja2 render, HLID cookie, SVG icon injection)
+│   │   └── api.py              # GET /api/me, GET /api/intel, POST /api/receive
 │   ├── lib/
-│   │   ├── config.py           # MMDB_DIR, IPINFO_TOKEN env vars
-│   │   ├── geoip.py            # MaxMind MMDB readers
+│   │   ├── config.py           # Env configuration (MMDB_DIR, STATE_DIR, IPINFO_TOKEN, HLID_SECRET, TRUSTED_PROXIES, ALLOWED_HOSTS, COOKIE_SECURE)
+│   │   ├── geoip.py            # MaxMind MMDB readers with mtime/ino reload & close_readers()
 │   │   ├── logger.py           # JSON logger factory
+│   │   ├── network.py          # Centralized proxy-aware client IP extraction, IP validation, HTTPS detection
 │   │   ├── rate_limit.py       # slowapi limiter definitions
-│   │   └── security.py         # SecurityHeadersMiddleware + intentionally lenient CSP
+│   │   ├── security.py         # Pure ASGI SecurityHeadersMiddleware + streaming 128 KB body cap
+│   │   └── state.py            # Atomic JSON state persistence + path-traversal guards + startup disk health
 │   ├── static/
 │   │   ├── css/style.css
-│   │   ├── img/*.svg           # Platform/service SVG icons
-│   │   └── js/                 # Vanilla JS modules (see Phase 2/3 below)
+│   │   ├── img/*.svg           # Platform/service SVG icons + favicon.svg
+│   │   └── js/                 # Vanilla JS modules (Phase 2/3)
 │   └── templates/
 │       ├── index.html
 │       └── component-*.html    # Reusable UI components
-├── tests/                      # pytest suite (66 tests)
+├── tests/                      # pytest suite (108 tests)
+├── docs/                       # Standalone Zensical documentation project
 ├── scripts/
 │   ├── uv-exec                 # uv wrapper enforcing env + no local venv
-│   └── fetch-vendor.sh         # Vendors third-party JS (thumbmark.umd.js)
-├── Dockerfile
-├── docker-compose.yml          # app + cloudflared sidecar + geoip volume
+│   ├── fetch-vendor.sh         # Vendors & SHA-256 verifies third-party JS (thumbmark.umd.js)
+│   └── update-favicons.py
+├── Dockerfile                  # Digest-pinned Python 3.13 slim + uv sync --locked --no-dev
+├── docker-compose.yml          # app (127.0.0.1:8000) + maxmind_data_update
 ├── pyproject.toml
 ├── Makefile
-└── .agent/                     # This directory
+└── .agents/                    # This directory
 ```
 
 ---
@@ -111,54 +117,57 @@ whoami-startpage/
 
 ### Phase 1: Instant Server-Side Data (synchronous)
 
-The `extract_phase1(request)` helper in `app/routes/__init__.py` parses the incoming `Request` and returns:
+The `extract_phase1(request)` helper in `app/routes/__init__.py` uses `app/lib/network.py` to parse the incoming `Request` and returns:
 
-- **IP address** — `CF-Connecting-IP`, then `X-Forwarded-For`, then `request.client.host`.
-- **HTTP headers** — selected headers including `User-Agent`, `Accept`, `Accept-Encoding`, `Accept-Language`, `Referer`, all `Sec-Fetch-*`.
+- **IP address** — `CF-Connecting-IP`, then `X-Forwarded-For` (honored only when direct peer matches `TRUSTED_PROXIES` and validated with `ipaddress.ip_address()`), falling back to `request.client.host`.
+- **HTTP headers** — `User-Agent`, `Accept`, `Accept-Encoding`, `Accept-Language`, `Referer`, all `Sec-Fetch-*`.
 - **TLS / transport** — `cf-ja3-hash`, `cf-ja4` from Cloudflare Managed Transform headers, plus ASGI `http_version`.
 - **GeoIP/ASN** — local MaxMind lookup: city, country, ISP/ASN.
 
-`GET /` injects this directly into the Jinja2 template; `GET /api/me` returns it as JSON.
+`GET /` injects this into the Jinja2 template, records cookie/IP visit state, and sets the `HttpOnly`, `SameSite=lax` (and `Secure` over HTTPS) `wsp_uid` HLID cookie. `GET /api/me` returns Phase 1 data as JSON.
 
 ### Phase 2: Client-Side Observables (async frontend)
 
 After DOM ready, vanilla JS modules gather:
 
-- **Browser observables** — language/languages, vendor, CPU/memory, screen geometry, pixel ratio, timezone, connection type, DNT/GPC, cookies.
-- **Privacy signals** — viewport/outer window, window position, touch points, PDF viewer, WebDriver flag, media devices, Permissions API states.
-- **Storage observables** — `localStorage`, `sessionStorage`, `indexedDB`, cookies, Cache API visit counters.
+- **Browser observables** — Client Hints, platform, language/languages, vendor, CPU/memory, screen geometry, pixel ratio, timezone, connection type, DNT, cookies.
+- **Privacy signals** — viewport/outer window, window position, touch points, PDF viewer, WebDriver flag, GPC, media devices, Permissions API states.
+- **Storage observables** — `localStorage`, `sessionStorage`, `indexedDB`, cookies, Cache API visit counters, and favicon ETag revalidation status.
 - **ThumbmarkJS fingerprint** — browser fingerprint hash plus detected OS/browser.
 
-The frontend `POST`s the collected data to `/api/log-client` strictly for structured JSON logging.
+Each module `POST`s its payload to `POST /api/receive`, which logs structured JSON to stdout and updates bounded JSON state under `STATE_DIR`.
 
 ### Phase 3: External Intel & XS-Leaks (async frontend/backend)
 
 Fills skeleton placeholders:
 
-- **IP intel** — `GET /api/intel` queries ipinfo.io asynchronously, 24h cache.
-- **Login detection (XS-Leak)** — hidden `<img>` tags point to auth-gated URLs with a redirect/continue parameter to a favicon. Active session → server redirects to image → `onload`. No session → HTML login page/404 → `onerror`.
+- **IP intel** — `GET /api/intel` validates the client IP is globally routable, queries `ipinfo.io` asynchronously with `Authorization: Bearer`, and caches successful results for 24 hours.
+- **Login detection (XS-Leak)** — temporary hidden `<img>` probes point to auth-gated URLs with a redirect/continue parameter to a favicon and are removed from the DOM on `onload`/`onerror`/timeout. Active session → redirect to image → `onload`. No session → HTML login page/404 → `onerror`.
 
-Current platforms: Google, Microsoft, Facebook, Twitter/X, Telegram, Slack, Zoom, GitHub, Amazon, Reddit, Dropbox.
+Probed platforms (16): Google, Microsoft, Facebook, Twitter/X, Telegram, Slack, Zoom, GitHub, Amazon, Reddit, Dropbox, LinkedIn, Instagram, Pinterest, Spotify, PayPal.
 
 ---
 
 ## Development Setup
 
-**⚠️ CRITICAL: NEVER create a local `.venv` folder in this repository.**
+**CRITICAL: NEVER create a local `.venv` folder in this repository.**
 
-Always use the wrapper:
+Always use `Makefile` targets or `./scripts/uv-exec`:
 
 ```bash
-./scripts/uv-exec run pytest tests/ -v
+make lint
+make typecheck
+make test
+make docs-build
 ```
 
-For first-time setup, sync, etc., see `.agent/workflows/dev-setup.md`.
+For first-time setup, sync, etc., see `.agents/workflows/dev-setup.md`.
 
 ---
 
 ## Additional Documentation
 
-- **[`.agent/README.md`](../README.md)** — Agent index, rules, skills, workflows, project spec.
+- **[`.agents/README.md`](../README.md)** — Agent index, rules, skills, workflows, project spec.
 - **[`development-phase.md`](development-phase.md)** — Pre-alpha development constraints.
 - **[`architecture-decisions.md`](architecture-decisions.md)** — Architecture Decision Records (ADRs).
 - **[`dev-setup.md`](../workflows/dev-setup.md)** — Detailed environment setup steps.

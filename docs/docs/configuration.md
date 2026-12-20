@@ -19,9 +19,26 @@ cp .env.example .env
 MAXMIND_ACCOUNT_ID=123456
 MAXMIND_LICENSE_KEY=xxxxxxxxxxxxxxxxxxxx
 
-# IPinfo.io token — optional, enables the IP Intel card
+# IPinfo.io token — optional, enables the IP Intel card (sent via Authorization: Bearer)
 IPINFO_TOKEN=xxxxxxxxxxxxxxxxxxxx
+
+# HMAC secret for signing wsp_uid HLID cookies (min 16 chars; generate with: openssl rand -base64 32)
+HLID_SECRET=replace_with_a_strong_random_secret
+
+# Comma-separated Host header allowlist for TrustedHostMiddleware (set to your hostname in production)
+ALLOWED_HOSTS=*
+
+# Comma-separated trusted proxy CIDRs allowed to set CF-Connecting-IP / X-Forwarded-For / X-Forwarded-Proto
+TRUSTED_PROXIES=127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+
+# Cookie Secure flag policy: auto (default), true, or false
+COOKIE_SECURE=auto
 ```
+
+Additional runtime paths (pre-configured in `docker-compose.yml`):
+
+- `MMDB_DIR` (default `/data/maxmind`): directory containing `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`.
+- `STATE_DIR` (default `/data`, or `./data` locally when `/data` is not writable; `/data/state` in Docker Compose): directory for partitioned JSON persistence.
 
 ## Running with Docker Compose
 
@@ -29,9 +46,9 @@ IPINFO_TOKEN=xxxxxxxxxxxxxxxxxxxx
 docker compose up -d
 ```
 
-The `geoipupdate` service is commented out by default in `docker-compose.yml`. Uncomment it to enable automatic MaxMind database refreshes every 72 hours.
+`maxmind_data_update` downloads `GeoLite2-City.mmdb`, `GeoLite2-Country.mmdb`, and `GeoLite2-ASN.mmdb` into the `maxmind_data` volume and refreshes them every 72 hours. The `app` container automatically detects updated MMDB files and reloads its readers.
 
-The app listens on `http://localhost:8000` and emits structured JSON logs to stdout:
+The app binds to `http://127.0.0.1:8000` and emits structured JSON logs to stdout:
 
 ```bash
 docker compose logs -f app

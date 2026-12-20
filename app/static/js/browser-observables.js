@@ -41,7 +41,7 @@
     ['Platform',      data.platform,     'Legacy navigator.platform string. Commonly spoofed — Tor Browser and many privacy tools report "Win32" regardless of actual OS.'],
     ['Language',     data.language,     'Browser UI language. Can reveal locale even when a VPN changes your apparent IP country. Mismatch between language and IP location is a signal.'],
     ['Languages',    data.languages,    'Full ordered list of preferred languages from navigator.languages. Reveals regional and language preferences beyond the single top language.'],
-    ['Vendor',        data.vendor,       'navigator.vendor — browser engine vendor string. Empty in Firefox, &quot;Google Inc.&quot; in Chrome, &quot;Apple Computer, Inc.&quot; in Safari. Another cross-check against UA Platform.'],
+    ['Vendor',        data.vendor,       'navigator.vendor — browser engine vendor string. Empty in Firefox, "Google Inc." in Chrome, "Apple Computer, Inc." in Safari. Another cross-check against UA Platform.'],
     ['CPU Cores',     data.cpuCores,     'navigator.hardwareConcurrency — logical CPU core count. Privacy-enhanced browsers (Tor, Brave) cap or round this value to reduce fingerprint entropy.'],
     ['Device Memory', data.deviceMemory, 'navigator.deviceMemory — RAM in GB, rounded to the nearest power of 2 and capped at 8 GB. Not available in Firefox or Safari. Absence is itself a signal.'],
     ['Resolution',    data.resolution,   'Physical screen dimensions in CSS pixels. Combined with pixel ratio this reveals the true hardware resolution. Unusual values may indicate a VM or remote desktop.'],

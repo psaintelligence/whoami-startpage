@@ -1,27 +1,30 @@
+import contextlib
+import re
+from pathlib import Path
+
+import cachetools
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
-from pathlib import Path
-import re
-import cachetools
-
-from app.lib.logger import get_logger
-from app.routes import extract_phase1
-from app.lib.rate_limit import limiter, PAGE
-from app.lib.config import HLID_SECRET
 from hlid import HLID
-from app.lib.state import add_visit, add_ip_visit
 
+from app.lib.config import HLID_SECRET
+from app.lib.logger import get_logger
+from app.lib.network import is_https_request
+from app.lib.rate_limit import PAGE, limiter
+from app.lib.state import add_ip_visit, add_visit
+from app.routes import extract_phase1
 
 FAVICON_PATH = Path(__file__).parent.parent / "static" / "img" / "favicon.svg"
 FAVICON_ETAG = '"wsp-favicon-v1"'
-
+COOKIE_MAX_AGE_SECONDS = 31536000 * 2  # 2 years
 
 # Cache for SVG icons (maxsize=1, TTL 24 hours)
 SVG_CACHE_MAX_SIZE = 1
 SVG_CACHE_TTL_SECONDS = 86400  # 24 hours
-svg_cache = cachetools.TTLCache(maxsize=SVG_CACHE_MAX_SIZE, ttl=SVG_CACHE_TTL_SECONDS)
-
+svg_cache: cachetools.TTLCache[tuple[Path], dict[str, str]] = cachetools.TTLCache(
+    maxsize=SVG_CACHE_MAX_SIZE, ttl=SVG_CACHE_TTL_SECONDS
+)
 
 logger = get_logger()
 router = APIRouter()
@@ -31,10 +34,9 @@ templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
 
 @cachetools.cached(svg_cache)
-def load_svg_icons(img_path=BASE_DIR / "static/img") -> dict[str, str]:
+def load_svg_icons(img_path: Path = BASE_DIR / "static/img") -> dict[str, str]:
     """Load SVG icon files and return them as strings with accessibility attributes."""
-    icons = {}
-    # Known titles for specific platform icons
+    icons: dict[str, str] = {}
     known_titles = {
         "google": "Google",
         "microsoft": "Microsoft",
@@ -58,20 +60,17 @@ def load_svg_icons(img_path=BASE_DIR / "static/img") -> dict[str, str]:
     }
 
     for svg_path in img_path.glob("*.svg"):
-        name = svg_path.stem  # "google", "microsoft", etc.
+        name = svg_path.stem
         title = known_titles.get(name, name.capitalize())
         try:
             content = svg_path.read_text(encoding="utf-8").strip()
-            # Add accessibility attributes to SVG element
-            # Add width/height only if not already present
             has_width = "width=" in content
             has_height = "height=" in content
             has_title = "title=" in content
             has_aria_label = "aria-label=" in content
             has_role = "role=" in content
 
-            # Build attributes to insert after <svg
-            attrs_to_add = []
+            attrs_to_add: list[str] = []
             if not has_width:
                 attrs_to_add.append('width="20"')
             if not has_height:
@@ -84,14 +83,11 @@ def load_svg_icons(img_path=BASE_DIR / "static/img") -> dict[str, str]:
                 attrs_to_add.append('role="img"')
 
             if attrs_to_add:
-                # Insert attributes after <svg, before existing attributes
-                # Match <svg followed by optional whitespace and optional existing attributes
-                # We'll insert our attributes after <svg with a space
                 content = re.sub(
-                    r"<svg(\s+)",
-                    f"<svg\\1{' '.join(attrs_to_add)} ",
+                    r"<svg\b",
+                    f"<svg {' '.join(attrs_to_add)}",
                     content,
-                    count=1,  # Only replace first occurrence (the opening tag)
+                    count=1,
                 )
             icons[name] = content
         except Exception as e:
@@ -105,18 +101,23 @@ SVG_ICONS = load_svg_icons()
 
 
 @router.get("/favicon.ico")
-async def favicon(request: Request):
+async def favicon(request: Request) -> Response:
     """Serve favicon with a stable ETag so the browser revalidates on return visits.
 
-    First visit  → no If-None-Match → 200 (full body).
-    Return visit → If-None-Match matches → 304 (cached, no body).
-    The client-side JS uses this to detect returning visitors without cookies.
+    First visit  -> no If-None-Match -> 200 (full body).
+    Return visit -> If-None-Match matches -> 304 (cached, no body).
+    The X-Favicon-Revalidated header lets client-side JS distinguish 304 responses
+    despite the Fetch API transparently converting 304 into status 200.
     """
     if request.headers.get("if-none-match") == FAVICON_ETAG:
-        return Response(status_code=304, headers={
-            "ETag": FAVICON_ETAG,
-            "Cache-Control": "public, max-age=31536000",
-        })
+        return Response(
+            status_code=304,
+            headers={
+                "ETag": FAVICON_ETAG,
+                "Cache-Control": "public, max-age=31536000",
+                "X-Favicon-Revalidated": "true",
+            },
+        )
     content = FAVICON_PATH.read_bytes()
     return Response(
         content=content,
@@ -124,13 +125,14 @@ async def favicon(request: Request):
         headers={
             "ETag": FAVICON_ETAG,
             "Cache-Control": "public, max-age=31536000",
+            "X-Favicon-Revalidated": "false",
         },
     )
 
 
 @router.get("/", response_class=HTMLResponse)
 @limiter.limit(PAGE)
-async def index(request: Request):
+async def index(request: Request) -> Response:
     phase1 = extract_phase1(request)
     logger.info(
         "page_load",
@@ -142,12 +144,10 @@ async def index(request: Request):
     )
 
     cookie_val = request.cookies.get("wsp_uid")
-    hl = None
+    hl: HLID | None = None
     if cookie_val:
-        try:
+        with contextlib.suppress(ValueError):
             hl = HLID(value=cookie_val, secret=HLID_SECRET)
-        except ValueError:
-            pass
 
     if hl is None:
         hl = HLID(secret=HLID_SECRET)
@@ -161,13 +161,12 @@ async def index(request: Request):
         "index.html",
         {"phase1": phase1, "svg_icons": SVG_ICONS, "na": "—"},
     )
-    # Set signed cookie with 2 years max_age
-    COOKIE_MAX_AGE_SECONDS = 31536000 * 2  # 2 years
     response.set_cookie(
         key="wsp_uid",
         value=str(hl),
         max_age=COOKIE_MAX_AGE_SECONDS,
         httponly=True,
-        samesite="Lax"
+        secure=is_https_request(request),
+        samesite="lax",
     )
     return response

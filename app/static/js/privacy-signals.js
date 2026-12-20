@@ -41,8 +41,18 @@
     notifications: 'notifications',
   };
 
+  function finish(permissions) {
+    render(permissions);
+
+    fetch('/api/receive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'privacy_signals', data: { ...data, permissions } }),
+    }).catch(() => {});
+  }
+
   if (!nav.permissions || typeof nav.permissions.query !== 'function') {
-    render({ camera: NA, microphone: NA, geolocation: NA, notifications: NA });
+    finish({ camera: NA, microphone: NA, geolocation: NA, notifications: NA });
   } else {
     const queries = Object.entries(permissionNames).map(([key, name]) =>
       nav.permissions.query({ name })
@@ -53,13 +63,7 @@
     Promise.all(queries).then((results) => {
       const permissions = {};
       results.forEach(({ key, state }) => { permissions[key] = state; });
-      render(permissions);
-
-      fetch('/api/receive', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'privacy_signals', data: { ...data, permissions } }),
-      }).catch(() => {});
+      finish(permissions);
     });
   }
 })();

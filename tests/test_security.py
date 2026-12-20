@@ -1,140 +1,147 @@
-"""Test security headers middleware."""
+"""Test security headers and streaming request body size middleware."""
 
-import re
+from collections.abc import Iterator
+
+from fastapi import FastAPI
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.testclient import TestClient
+
+from app.lib.security import SecurityHeadersMiddleware
 
 
-def test_security_headers_present(client):
-    """Check that essential security headers are present on all responses."""
+def test_security_headers_present(client: TestClient) -> None:
+    """Essential security headers should be present on HTML responses."""
     resp = client.get("/")
     assert resp.status_code == 200
-
-    # X-Robots-Tag should be present (discourage indexing)
     assert resp.headers.get("x-robots-tag") == "noindex, nofollow, nosnippet, noarchive"
-
-    # X-Content-Type-Options should be present
     assert resp.headers.get("x-content-type-options") == "nosniff"
 
-    # Content-Security-Policy should be present
     csp = resp.headers.get("content-security-policy")
     assert csp is not None
-    # Should contain basic directives
     assert "default-src 'self'" in csp
     assert "script-src 'self'" in csp
     assert "style-src 'self'" in csp
 
 
-def test_security_headers_on_api_endpoints(client):
+def test_security_headers_on_api_endpoints(client: TestClient) -> None:
     """Security headers should also be present on API endpoints."""
     resp = client.get("/api/me")
     assert resp.status_code == 200
-
-    # X-Robots-Tag present
     assert resp.headers.get("x-robots-tag") == "noindex, nofollow, nosnippet, noarchive"
-    # X-Content-Type-Options present
     assert resp.headers.get("x-content-type-options") == "nosniff"
-
-    # API endpoints also have CSP
-    csp = resp.headers.get("content-security-policy")
-    assert csp is not None
+    assert resp.headers.get("content-security-policy") is not None
 
 
-def test_security_headers_on_static_files(client):
+def test_security_headers_on_static_files(client: TestClient) -> None:
     """Static files should also have security headers."""
-    # Test a known static file (CSS)
     resp = client.get("/static/css/style.css")
-    # Static files might be 404 if not present in test environment, but if present they should have headers
     if resp.status_code == 200:
-        assert (
-            resp.headers.get("x-robots-tag")
-            == "noindex, nofollow, nosnippet, noarchive"
-        )
+        assert resp.headers.get("x-robots-tag") == "noindex, nofollow, nosnippet, noarchive"
         assert resp.headers.get("x-content-type-options") == "nosniff"
 
 
-def test_csp_allows_external_images_for_demo(client):
-    """CSP should allow external images from all login-detection domains for XS‑Leak demonstration."""
+def test_csp_allows_external_images_for_demo(client: TestClient) -> None:
+    """CSP allows external images from all login-detection domains for XS-Leak demo."""
     resp = client.get("/")
-    csp = resp.headers.get("content-security-policy")
+    csp = resp.headers.get("content-security-policy") or ""
 
-    # Check domains for login detection (bare domains, not wildcards)
-    assert "https://accounts.google.com" in csp
-    assert "https://login.live.com" in csp
-    assert "https://www.bing.com" in csp
-    assert "https://www.facebook.com" in csp
-    assert "https://twitter.com" in csp
-    assert "https://my.telegram.org" in csp
-    assert "https://slack.com" in csp
-    assert "https://zoom.us" in csp
-    assert "https://github.com" in csp
-    assert "https://www.amazon.com" in csp
-    assert "https://www.reddit.com" in csp
-    assert "https://www.dropbox.com" in csp
-    assert "https://www.linkedin.com" in csp
-    assert "https://www.instagram.com" in csp
-    assert "https://www.pinterest.com" in csp
-    assert "https://open.spotify.com" in csp
-    assert "https://www.paypal.com" in csp
+    for domain in (
+        "https://accounts.google.com",
+        "https://login.live.com",
+        "https://www.bing.com",
+        "https://www.facebook.com",
+        "https://twitter.com",
+        "https://my.telegram.org",
+        "https://slack.com",
+        "https://zoom.us",
+        "https://github.com",
+        "https://www.amazon.com",
+        "https://www.reddit.com",
+        "https://www.dropbox.com",
+        "https://www.linkedin.com",
+        "https://www.instagram.com",
+        "https://www.pinterest.com",
+        "https://open.spotify.com",
+        "https://www.paypal.com",
+    ):
+        assert domain in csp
 
-    # Should NOT contain restrictive frame-ancestors (to allow clickjacking demo)
     assert "frame-ancestors 'none'" not in csp
 
-    # Should NOT contain restrictive referrer-policy (to allow referrer leakage demo)
-    # (Note: referrer-policy is commented out in security.py, so should not appear)
 
-
-def test_no_restrictive_headers_for_demo(client):
-    """Certain restrictive headers should be omitted to allow demonstration."""
+def test_no_restrictive_headers_for_demo(client: TestClient) -> None:
+    """Certain restrictive headers are intentionally omitted for demo purposes."""
     resp = client.get("/")
-
-    # X-Frame-Options should NOT be present (allows clickjacking demo)
     assert "x-frame-options" not in resp.headers
-
-    # Referrer-Policy should NOT be present (allows referrer leakage demo)
     assert "referrer-policy" not in resp.headers
-
-    # Permissions-Policy should NOT be present (allows fingerprinting demo)
     assert "permissions-policy" not in resp.headers
-
-    # Cross-Origin-Opener-Policy should NOT be present (allows cross-origin communication demo)
     assert "cross-origin-opener-policy" not in resp.headers
 
 
-def test_security_middleware_content_length_large(client):
-    """POST with content-length > 128KB returns 413."""
-    headers = {"content-length": "200000"}  # 200KB > 128KB limit
+def test_security_middleware_content_length_large(client: TestClient) -> None:
+    """POST with content-length > 128KB returns 413 with security headers."""
+    headers = {"content-length": "200000"}
     resp = client.post("/api/receive", headers=headers)
     assert resp.status_code == 413
     assert resp.json()["detail"] == "Request body too large"
+    assert resp.headers.get("x-content-type-options") == "nosniff"
 
 
-def test_security_middleware_content_length_invalid(client):
-    """Invalid content-length passes through."""
+def test_security_middleware_chunked_body_large(client: TestClient) -> None:
+    """Chunked POST exceeding 128KB without Content-Length returns 413."""
+
+    def chunks() -> Iterator[bytes]:
+        for _ in range(16):
+            yield b"a" * (10 * 1024)
+
+    resp = client.post(
+        "/api/receive",
+        content=chunks(),
+        headers={"content-type": "application/json"},
+    )
+    assert resp.status_code == 413
+    assert resp.json()["detail"] == "Request body too large"
+    assert resp.headers.get("x-content-type-options") == "nosniff"
+
+
+def test_security_middleware_content_length_invalid(client: TestClient) -> None:
+    """Invalid content-length passes through to streaming check."""
     headers = {"content-length": "not-a-number"}
     resp = client.post("/api/receive", headers=headers)
-    # Should not reject; endpoint may fail validation but middleware passes
-    # Expect 422 or 200 depending on payload
     assert resp.status_code != 413
 
 
-def test_security_middleware_content_length_small_passes(client):
-    """POST with small content-length passes."""
-    headers = {"content-length": "1000"}
-    resp = client.post("/api/receive", headers=headers, json={"test": "data"})
-    # Should not be blocked; may succeed or fail due to validation
-    assert resp.status_code != 413
-
-
-def test_security_middleware_get_with_large_content_length_ignored(client):
-    """GET request with large content-length is ignored (method not POST/PUT/PATCH)."""
-    headers = {"content-length": "200000"}
-    resp = client.get("/", headers=headers)
-    # Should not be blocked, returns 200
+def test_security_middleware_content_length_small_passes(client: TestClient) -> None:
+    """POST with small body passes."""
+    resp = client.post("/api/receive", json={"test": "data"})
     assert resp.status_code == 200
 
 
-def test_csp_no_unsafe_inline_or_eval(client):
+def test_security_middleware_get_with_large_content_length_ignored(client: TestClient) -> None:
+    """GET request with large content-length is ignored."""
+    headers = {"content-length": "200000"}
+    resp = client.get("/", headers=headers)
+    assert resp.status_code == 200
+
+
+def test_csp_no_unsafe_inline_or_eval(client: TestClient) -> None:
     """CSP should not contain unsafe-inline or unsafe-eval."""
     resp = client.get("/")
-    csp = resp.headers.get("content-security-policy")
+    csp = resp.headers.get("content-security-policy") or ""
     assert "unsafe-inline" not in csp
     assert "unsafe-eval" not in csp
+
+
+def test_trusted_host_middleware_enforces_allowed_hosts() -> None:
+    """TrustedHostMiddleware blocks disallowed Host headers when configured."""
+    test_app = FastAPI()
+    test_app.add_middleware(TrustedHostMiddleware, allowed_hosts=["whoami.example.com"])
+    test_app.add_middleware(SecurityHeadersMiddleware)
+
+    @test_app.get("/ping")
+    async def ping() -> dict[str, bool]:
+        return {"ok": True}
+
+    with TestClient(test_app, base_url="http://whoami.example.com") as ok_client:
+        assert ok_client.get("/ping").status_code == 200
+        assert ok_client.get("/ping", headers={"host": "evil.example.net"}).status_code == 400

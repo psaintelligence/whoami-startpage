@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fetch vendored third-party JS assets for local development.
-# In production these are downloaded during the Docker build (see Dockerfile).
+# Fetch and SHA-256 verify vendored third-party JS assets for local development.
+# In production these are downloaded and verified during the Docker build (see Dockerfile).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,6 +9,7 @@ STATIC_JS="${SCRIPT_DIR}/../app/static/js"
 # https://github.com/thumbmarkjs/thumbmarkjs/tags
 THUMBMARK_REPO="thumbmarkjs/thumbmarkjs"
 THUMBMARK_VERSION="1.10.0"
+THUMBMARK_SHA256="5ada488a4a77730944f5e76b0d4590b4caedf74893ebc362eb6e606f301bc0d8"
 THUMBMARK_URL="https://cdn.jsdelivr.net/npm/@thumbmarkjs/thumbmarkjs@${THUMBMARK_VERSION}/dist/thumbmark.umd.js"
 THUMBMARK_DEST="${STATIC_JS}/thumbmark.umd.js"
 
@@ -41,7 +42,29 @@ check_latest_tag() {
 
   if version_lt "${pinned}" "${latest_version}"; then
     echo "WARNING: ThumbmarkJS v${latest_version} is available; this script is pinned to v${pinned}." >&2
-    echo "         Update THUMBMARK_VERSION in $0 to fetch the latest version." >&2
+    echo "         Update THUMBMARK_VERSION and THUMBMARK_SHA256 in $0 and Dockerfile." >&2
+  fi
+}
+
+verify_sha256() {
+  local file="$1"
+  local expected="$2"
+  local actual
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum "${file}" | awk '{print $1}')
+  elif command -v shasum >/dev/null 2>&1; then
+    actual=$(shasum -a 256 "${file}" | awk '{print $1}')
+  else
+    echo "ERROR: neither sha256sum nor shasum is available to verify ${file}" >&2
+    return 1
+  fi
+
+  if [ "${actual}" != "${expected}" ]; then
+    echo "ERROR: SHA-256 mismatch for ${file}" >&2
+    echo "  expected: ${expected}" >&2
+    echo "  actual:   ${actual}" >&2
+    return 1
   fi
 }
 
@@ -49,8 +72,13 @@ mkdir -p "${STATIC_JS}"
 
 check_latest_tag "${THUMBMARK_REPO}" "${THUMBMARK_VERSION}"
 
+tmp_file="$(mktemp "${STATIC_JS}/.thumbmark.umd.js.XXXXXX")"
+trap 'rm -f "${tmp_file}"' EXIT
+
 echo "Fetching ThumbmarkJS v${THUMBMARK_VERSION}..."
-curl -fsSL "${THUMBMARK_URL}" -o "${THUMBMARK_DEST}"
-echo "  -> ${THUMBMARK_DEST}"
+curl -fsSL "${THUMBMARK_URL}" -o "${tmp_file}"
+verify_sha256 "${tmp_file}" "${THUMBMARK_SHA256}"
+mv "${tmp_file}" "${THUMBMARK_DEST}"
+echo "  -> ${THUMBMARK_DEST} (SHA-256 verified)"
 
 echo "Done."

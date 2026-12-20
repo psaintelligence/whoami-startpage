@@ -1,15 +1,14 @@
+from typing import Any
+
 from fastapi import Request
+
 from app.lib import geoip
+from app.lib.network import get_client_ip
 
 
-def extract_phase1(request: Request) -> dict:
-    headers = dict(request.headers)
-
-    ip = (
-        headers.get("cf-connecting-ip")
-        or headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "unknown")
-    )
+def extract_phase1(request: Request) -> dict[str, Any]:
+    headers = request.headers
+    ip = get_client_ip(request)
 
     return {
         "ip": ip,
