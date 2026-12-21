@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-21
+
+### Fixed
+- Parse `scripts/vendor.env` via `sed` in `scripts/fetch-vendor.sh` instead of `source` so ShellCheck passes without `-x` (`SC1091`) in `container-publish.yml`.
+
 ## [0.2.1] - 2026-12-21
 
 ### Changed

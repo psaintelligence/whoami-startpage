@@ -8,8 +8,11 @@ STATIC_JS="${SCRIPT_DIR}/../app/static/js"
 
 # https://github.com/thumbmarkjs/thumbmarkjs/tags
 THUMBMARK_REPO="thumbmarkjs/thumbmarkjs"
-# shellcheck source=scripts/vendor.env
-source "${SCRIPT_DIR}/vendor.env"
+VENDOR_ENV="${SCRIPT_DIR}/vendor.env"
+THUMBMARK_VERSION="$(sed -n 's/^THUMBMARK_VERSION="\([^"]*\)"$/\1/p' "${VENDOR_ENV}")"
+THUMBMARK_SHA256="$(sed -n 's/^THUMBMARK_SHA256="\([^"]*\)"$/\1/p' "${VENDOR_ENV}")"
+: "${THUMBMARK_VERSION:?THUMBMARK_VERSION missing in ${VENDOR_ENV}}"
+: "${THUMBMARK_SHA256:?THUMBMARK_SHA256 missing in ${VENDOR_ENV}}"
 THUMBMARK_URL="https://cdn.jsdelivr.net/npm/@thumbmarkjs/thumbmarkjs@${THUMBMARK_VERSION}/dist/thumbmark.umd.js"
 THUMBMARK_DEST="${STATIC_JS}/thumbmark.umd.js"
 

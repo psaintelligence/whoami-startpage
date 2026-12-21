@@ -1,6 +1,6 @@
 [project]
 name = "whoami-startpage-docs"
-version = "0.2.1"
+version = "0.2.2"
 description = "Whoami Startpage Documentation"
 requires-python = ">=3.12, <4"
 dependencies = [
