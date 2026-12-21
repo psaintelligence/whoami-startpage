@@ -86,10 +86,10 @@ cp .env.example .env
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MAXMIND_ACCOUNT_ID` | *(unset)* | MaxMind account ID for `maxmind_data_update` |
-| `MAXMIND_LICENSE_KEY` | *(unset)* | MaxMind license key for `maxmind_data_update` |
-| `MMDB_DIR` | `/data/maxmind` | Directory containing `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` |
-| `STATE_DIR` | `/data/state` → `./data` → `/tmp/whoami-startpage-data` | First writable directory for partitioned JSON state; unwritable paths log a warning instead of crashing requests |
+| `MAXMIND_ACCOUNT_ID` | *(unset)* | MaxMind account ID for the `maxmind_data_update` sidecar (`geoipupdate`) — **not** read by `app` |
+| `MAXMIND_LICENSE_KEY` | *(unset)* | MaxMind license key for the `maxmind_data_update` sidecar (`geoipupdate`) — **not** read by `app` |
+| `MMDB_DIR` | `/data/maxmind` | Read-only directory where `app` reads `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` (separate from `STATE_DIR`) |
+| `STATE_DIR` | `/data/state` → `./data` → `/tmp/whoami-startpage-data` | First writable directory for partitioned JSON state (container runs as `appuser` `1000:1000`); unwritable paths log a warning instead of crashing requests |
 | `STATE_ENABLED` | `true` | Enable/disable persistent JSON state writes (set `false` for strict stateless mode) |
 | `STATE_RETENTION_DAYS` | `30` | Prune partitioned JSON state files older than N days on startup (`0` disables pruning) |
 | `IPINFO_TOKEN` | `""` | Optional IPinfo.io API token (sent via `Authorization: Bearer`) |
@@ -102,17 +102,75 @@ cp .env.example .env
 
 ## Running with Docker Compose
 
+The full deployment uses **two containers** sharing a named volume (`maxmind_data`):
+
+1. **`app`** (`ghcr.io/psaintelligence/whoami-startpage`) — serves the web UI/API, persists JSON state to `STATE_DIR` (`/data/state`), and **only reads** `.mmdb` files from `MMDB_DIR` (`/data/maxmind:ro`). It does **not** download MaxMind databases or read `MAXMIND_ACCOUNT_ID` / `MAXMIND_LICENSE_KEY`.
+2. **`maxmind_data_update`** (`maxmindinc/geoipupdate`) — uses `MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` to download `GeoLite2-City.mmdb`, `GeoLite2-Country.mmdb`, and `GeoLite2-ASN.mmdb` into the `maxmind_data` volume every 72 hours. `app` detects updated files and hot-reloads them automatically.
+
+### Example `docker-compose.yml` (Pre-Built GHCR Image)
+
+```yaml
+volumes:
+  maxmind_data:
+
+services:
+  app:
+    image: ghcr.io/psaintelligence/whoami-startpage:latest
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - MMDB_DIR=/data/maxmind
+      - STATE_DIR=/data/state
+      - STATE_ENABLED=${STATE_ENABLED:-true}
+      - STATE_RETENTION_DAYS=${STATE_RETENTION_DAYS:-30}
+      - IPINFO_TOKEN=${IPINFO_TOKEN:-}
+      - HLID_SECRET=${HLID_SECRET:-}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-*}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
+      - COOKIE_SECURE=${COOKIE_SECURE:-auto}
+    volumes:
+      - maxmind_data:/data/maxmind:ro
+      - ./data:/data/state  # host dir must be writable by UID:GID 1000:1000 (appuser)
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  maxmind_data_update:
+    image: maxmindinc/geoipupdate:v8.0.0
+    restart: unless-stopped
+    environment:
+      - GEOIPUPDATE_ACCOUNT_ID=${MAXMIND_ACCOUNT_ID}
+      - GEOIPUPDATE_LICENSE_KEY=${MAXMIND_LICENSE_KEY}
+      - GEOIPUPDATE_EDITION_IDS=GeoLite2-City GeoLite2-Country GeoLite2-ASN
+      - GEOIPUPDATE_FREQUENCY=72
+      - GEOIPUPDATE_DB_DIR=/data
+    volumes:
+      - maxmind_data:/data
+```
+
+Start the stack:
+
 ```bash
+mkdir -p ./data && chown 1000:1000 ./data
 docker compose up -d
 ```
 
-On first start, `maxmind_data_update` downloads `GeoLite2-City.mmdb`, `GeoLite2-Country.mmdb`, and `GeoLite2-ASN.mmdb` into the `maxmind_data` volume. The `app` container mounts `maxmind_data` read-only at `/data/maxmind`, persists JSON state to `./data` (`/data/state`), and binds exclusively to `http://127.0.0.1:8000` for your reverse proxy or Cloudflare tunnel.
-
-Follow structured JSON logs:
+Verify both the app and MaxMind downloads:
 
 ```bash
 docker compose logs -f app
+docker compose logs maxmind_data_update
+docker compose exec app ls -la /data/maxmind
 ```
+
+> **Container user & `STATE_DIR` ownership:** The `app` container runs as non-root user **`appuser` (UID `1000`, GID `1000`)**. If you bind-mount a host directory to `/data/state` (such as `./data:/data/state`), ensure it exists and is writable by `1000:1000` — otherwise Docker auto-creates it as `root:root` and writes will fail with a warning. Alternatively, use a Docker named volume (inherits `1000:1000` from the image automatically), override `user: "<uid>:<gid>"` to match your host owner, omit the mount to fall back to ephemeral `/tmp/whoami-startpage-data`, or set `STATE_ENABLED=false` for strict stateless mode.
+>
+> **Running `app` standalone (without the sidecar):** If you run only `ghcr.io/psaintelligence/whoami-startpage` without `maxmind_data_update`, mount your own `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` into `/data/maxmind:ro` — or omit them entirely (City/ASN/ISP fields degrade gracefully to `—`).
 
 ### API Quick-Start Examples
 

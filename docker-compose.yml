@@ -25,7 +25,7 @@ services:
       - PYTHONUNBUFFERED=1
     volumes:
       - maxmind_data:/data/maxmind:ro
-      - ./data:/data/state
+      - ./data:/data/state  # host dir must be writable by UID:GID 1000:1000 (appuser)
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
