@@ -69,7 +69,7 @@ def live_server(tmp_path: Path) -> Generator[tuple[str, Path]]:
 @pytest.mark.e2e
 def test_e2e_dashboard_batching_and_export(live_server: tuple[str, Path]) -> None:
     """Verify full client rendering, batched /api/receive, and JSON export offline."""
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright  # pyright: ignore[reportMissingImports]
 
     base_url, state_dir = live_server
 
@@ -148,7 +148,7 @@ def test_e2e_dashboard_batching_and_export(live_server: tuple[str, Path]) -> Non
 @pytest.mark.e2e
 def test_e2e_etag_cache_revalidation(live_server: tuple[str, Path]) -> None:
     """Verify /api/probe/etag flips from New to Returning across visits without route interception."""
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright  # pyright: ignore[reportMissingImports]
 
     base_url, _ = live_server
 

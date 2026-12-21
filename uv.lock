@@ -6,6 +6,9 @@ requires-python = ">=3.13"
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "-P14D"
 
+[options.exclude-newer-package]
+hlid = "2026-12-21T00:00:00Z"
+
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -634,14 +637,11 @@ wheels = [
 
 [[package]]
 name = "hlid"
-version = "0.2.2"
+version = "0.2.4"
 source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "typing" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/6d/11/6460eba2294eb1676ddf47e7438034b0d3d1bff5956e13671d15845bbf45/hlid-0.2.2.tar.gz", hash = "sha256:26de87185e0faa4d04ecfc186736029c82d060b763dda86cb958da60ed901f3c", size = 11228, upload-time = "2026-01-06T02:15:39.311Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/57/a9/f244e43209be8ca96de525fb4f9cf5bc7467533c849c94025bbbd1cfff04/hlid-0.2.4.tar.gz", hash = "sha256:e6bef3fa42351b63f4881973f0022e5d8a201d5d36b9cae96ec82fcfdfb8daca", size = 91288, upload-time = "2026-12-20T12:46:46.588Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e1/b5/624fbedb0f35b977c7b458787207d93f4cad1f4ef50e5e129877b0fa132e/hlid-0.2.2-py3-none-any.whl", hash = "sha256:68009c1cbe6188eadfecee4bbf6c80098ab233b983765c0f38b1548f61fac840", size = 7094, upload-time = "2026-01-06T02:15:37.794Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/8b/fc26bc127895c2f23fa8e4637cd937e5aa457664e9a3133668af9dd80285/hlid-0.2.4-py3-none-any.whl", hash = "sha256:f703ce8586822cd1da85ed39a8d5292b8d0e60bce813554c89ba10351d943438", size = 7333, upload-time = "2026-12-20T12:46:45.211Z" },
 ]
 
 [[package]]
@@ -1527,15 +1527,6 @@ wheels = [
 ]
 
 [[package]]
-name = "typing"
-version = "3.10.0.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/b0/1b/835d4431805939d2996f8772aca1d2313a57e8860fec0e48e8e7dfe3a477/typing-3.10.0.0.tar.gz", hash = "sha256:13b4ad211f54ddbf93e5901a9967b1e07720c1d1b78d596ac6a439641aa1b130", size = 78962, upload-time = "2021-05-01T18:03:58.186Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f2/5d/865e17349564eb1772688d8afc5e3081a5964c640d64d1d2880ebaed002d/typing-3.10.0.0-py3-none-any.whl", hash = "sha256:12fbdfbe7d6cca1a42e485229afcb0b0c8259258cfb919b8a5e2a5c953742f89", size = 26320, upload-time = "2021-05-01T18:03:56.398Z" },
-]
-
-[[package]]
 name = "typing-extensions"
 version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1807,7 +1798,7 @@ requires-dist = [
     { name = "cachetools", specifier = ">=5.5.0" },
     { name = "fastapi", specifier = ">=0.115.12" },
     { name = "geoip2", specifier = ">=5.0.0" },
-    { name = "hlid", specifier = ">=0.1.0" },
+    { name = "hlid", specifier = ">=0.2.4" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "limits", specifier = ">=4.0.0" },

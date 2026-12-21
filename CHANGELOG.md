@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-21
+
+### Changed
+- Bumped `hlid` to `>=0.2.4` (constant-time `hmac.compare_digest`, removes legacy `typing==3.10.0.0` transitive dependency; temporary `exclude-newer-package` exception safe to drop after `2027-01-03`).
+
+### Fixed
+- Added `# pyright: ignore[reportMissingImports]` on the two lazy `playwright.sync_api` imports in `tests/test_e2e.py` so `basedpyright` passes cleanly under `--group dev` without requiring the optional `e2e` group in CI.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
