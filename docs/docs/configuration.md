@@ -38,7 +38,7 @@ COOKIE_SECURE=auto
 Additional runtime paths (pre-configured in `docker-compose.yml`):
 
 - `MMDB_DIR` (default `/data/maxmind`): directory containing `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`.
-- `STATE_DIR` (default `/data`, or `./data` locally when `/data` is not writable; `/data/state` in Docker Compose): directory for partitioned JSON persistence.
+- `STATE_DIR` (default: first writable of `/data/state`, `./data`, or `/tmp/whoami-startpage-data`): directory for partitioned JSON persistence. Unwritable paths log a warning and degrade gracefully instead of returning HTTP 500.
 - `STATE_ENABLED` (default `true`): set `false` for strict zero-persistence stateless mode.
 - `STATE_RETENTION_DAYS` (default `30`): deletes partitioned JSON files older than N days on startup (`0` disables pruning; `app_state.json` is never pruned).
 

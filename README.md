@@ -89,7 +89,7 @@ cp .env.example .env
 | `MAXMIND_ACCOUNT_ID` | *(unset)* | MaxMind account ID for `maxmind_data_update` |
 | `MAXMIND_LICENSE_KEY` | *(unset)* | MaxMind license key for `maxmind_data_update` |
 | `MMDB_DIR` | `/data/maxmind` | Directory containing `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` |
-| `STATE_DIR` | `/data` (or `./data` locally) | Directory for partitioned JSON visit/fingerprint state (`./data` mounted to `/data/state` in Compose) |
+| `STATE_DIR` | `/data/state` → `./data` → `/tmp/whoami-startpage-data` | First writable directory for partitioned JSON state; unwritable paths log a warning instead of crashing requests |
 | `STATE_ENABLED` | `true` | Enable/disable persistent JSON state writes (set `false` for strict stateless mode) |
 | `STATE_RETENTION_DAYS` | `30` | Prune partitioned JSON state files older than N days on startup (`0` disables pruning) |
 | `IPINFO_TOKEN` | `""` | Optional IPinfo.io API token (sent via `Authorization: Bearer`) |

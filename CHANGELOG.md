@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-21
+
+### Fixed
+- Resilient default `STATE_DIR` resolution (`/data/state` → `./data` → `/tmp/whoami-startpage-data`, checking `ST_RDONLY` mounts) so bare `--read-only --tmpfs /tmp` containers work with zero volume mounts.
+- High-level async state writers (`add_visit`, `add_fingerprint_data`, `add_ip_visit`, `add_thumbmark_visit`) now log `state_write_failed` on `OSError` instead of returning HTTP 500.
+- Fixed `docker/test.sh` to pass `-i` to `docker exec` so smoke assertions actually execute, and added a bare read-only (`/tmp` fallback) container test case.
+
+## [0.2.3] - 2026-12-21
+
+### Changed
+- Added GitHub Release job on `v*` tags in `docker-build.yml` and bumped shared workflow callers (`docker-build.yml`, `docs.yml`) to `v1.3.0`.
+
 ## [0.2.2] - 2026-12-21
 
 ### Fixed

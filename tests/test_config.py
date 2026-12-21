@@ -114,3 +114,29 @@ def test_state_retention_days_parsing() -> None:
     assert app.lib.config.parse_state_retention_days("") == app.lib.config.DEFAULT_STATE_RETENTION_DAYS
     assert app.lib.config.parse_state_retention_days("-5") == app.lib.config.DEFAULT_STATE_RETENTION_DAYS
     assert app.lib.config.parse_state_retention_days("abc") == app.lib.config.DEFAULT_STATE_RETENTION_DAYS
+
+
+def test_resolve_default_state_dir_prefers_first_writable(tmp_path: Path) -> None:
+    """resolve_default_state_dir selects the first writable candidate in order."""
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    with patch("app.lib.config._is_writable_path", side_effect=[False, True]):
+        assert app.lib.config.resolve_default_state_dir((first, second)) == second
+
+
+def test_resolve_default_state_dir_falls_back_to_tmp() -> None:
+    """When all candidates report unwritable, fallback returns the last (/tmp) candidate."""
+    c1 = Path("/data/state")
+    c2 = Path("/app/data")
+    c3 = Path("/tmp/whoami-startpage-data")
+    with patch("app.lib.config._is_writable_path", return_value=False):
+        assert app.lib.config.resolve_default_state_dir((c1, c2, c3)) == c3
+
+
+def test_state_dir_explicit_env_override(tmp_path: Path) -> None:
+    """Explicit STATE_DIR env var overrides automatic fallback resolution."""
+    custom = tmp_path / "custom-state"
+    with patch.dict(os.environ, {"STATE_DIR": str(custom)}):
+        importlib.reload(app.lib.config)
+        assert custom == app.lib.config.STATE_DIR
+    importlib.reload(app.lib.config)

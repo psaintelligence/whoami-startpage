@@ -399,3 +399,30 @@ def test_vendor_env_matches_dockerfile() -> None:
 
     assert f"ARG THUMBMARK_VERSION={values['THUMBMARK_VERSION']}" in dockerfile
     assert f"ARG THUMBMARK_SHA256={values['THUMBMARK_SHA256']}" in dockerfile
+
+
+@pytest.mark.asyncio
+async def test_state_writers_degrade_gracefully_on_permission_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Unwritable STATE_DIR logs a warning instead of raising HTTP 500s on requests."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    hl = HLID(secret=config.HLID_SECRET)
+    with (
+        patch("app.lib.state._append_capped_json_sync", side_effect=PermissionError(13, "Permission denied")),
+        caplog.at_level("WARNING"),
+    ):
+        await state.add_visit(hl)
+        await state.add_fingerprint_data(hl, "batch", {})
+        await state.add_ip_visit("8.8.8.8", str(hl))
+        await state.add_thumbmark_visit("abcdef1234", str(hl))
+
+        with TestClient(app) as client:
+            resp = client.get("/")
+            assert resp.status_code == 200
+
+    warnings = [r for r in caplog.records if "state_write_failed" in r.message]
+    assert len(warnings) >= 4

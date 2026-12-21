@@ -1,6 +1,7 @@
 import ipaddress
 import os
 import secrets
+import tempfile
 from pathlib import Path
 
 from app.lib.logger import get_logger
@@ -15,18 +16,45 @@ MMDB_DIR: Path = Path(os.getenv("MMDB_DIR", "/data/maxmind"))
 # IPinfo.io token — optional; intel card degrades gracefully when absent
 IPINFO_TOKEN: str = os.getenv("IPINFO_TOKEN", "")
 
-# State directory for visitor persistence
-_default_state = "/data"
-try:
-    if not os.path.exists(_default_state):
-        if not os.access("/", os.W_OK):
-            _default_state = str(Path(__file__).parent.parent.parent / "data")
-    elif not os.access(_default_state, os.W_OK):
-        _default_state = str(Path(__file__).parent.parent.parent / "data")
-except Exception:
-    _default_state = str(Path(__file__).parent.parent.parent / "data")
 
-STATE_DIR: Path = Path(os.getenv("STATE_DIR", _default_state))
+# State directory for visitor persistence.
+# Probe /data/state -> <repo>/data -> /tmp/whoami-startpage-data so read-only
+# containers without volume mounts still start and serve requests cleanly.
+def _is_writable_path(path: Path) -> bool:
+    """Return True if path (or its nearest existing ancestor) is a writable directory."""
+    try:
+        target = path
+        while not target.exists():
+            if target.parent == target:
+                return False
+            target = target.parent
+        if not target.is_dir():
+            return False
+        if not os.access(target, os.W_OK | os.X_OK):
+            return False
+        return not (
+            hasattr(os, "statvfs") and hasattr(os, "ST_RDONLY") and os.statvfs(target).f_flag & os.ST_RDONLY != 0
+        )
+    except OSError:
+        return False
+
+
+def resolve_default_state_dir(candidates: tuple[Path, ...] | None = None) -> Path:
+    """Select the first writable default state directory, falling back to /tmp."""
+    fallback = Path(tempfile.gettempdir()) / "whoami-startpage-data"
+    search = candidates or (
+        Path("/data/state"),
+        Path(__file__).resolve().parent.parent.parent / "data",
+        fallback,
+    )
+    for candidate in search:
+        if _is_writable_path(candidate):
+            return candidate
+    return search[-1]
+
+
+_env_state_dir = os.getenv("STATE_DIR", "").strip()
+STATE_DIR: Path = Path(_env_state_dir) if _env_state_dir else resolve_default_state_dir()
 
 # Enable/disable persistent JSON state writes (set false for strict stateless mode)
 STATE_ENABLED: bool = os.getenv("STATE_ENABLED", "true").strip().lower() not in ("false", "0", "no")

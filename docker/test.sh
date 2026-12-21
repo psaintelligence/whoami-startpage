@@ -4,36 +4,39 @@ set -euo pipefail
 IMAGE="${TEST_IMAGE:?TEST_IMAGE must be set}"
 TEST_HOST="whoami.example.com"
 
-echo "Starting hardened container smoke test for ${IMAGE}"
-CID="$(docker run -d --rm \
-  --read-only \
-  --tmpfs /tmp \
-  --tmpfs /data/state \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
-  -e "ALLOWED_HOSTS=${TEST_HOST}" \
-  -e "HLID_SECRET=smoke-test-secret-at-least-16-chars" \
-  "${IMAGE}")"
-trap 'docker stop "${CID}" >/dev/null 2>&1 || true' EXIT
+run_smoke_case() {
+  local label="$1"
+  shift
+  local cid=""
+  echo "Starting container smoke test (${label}) for ${IMAGE}"
+  cid="$(docker run -d --rm \
+    --read-only \
+    --tmpfs /tmp \
+    --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    -e "ALLOWED_HOSTS=${TEST_HOST}" \
+    -e "HLID_SECRET=smoke-test-secret-at-least-16-chars" \
+    "$@" \
+    "${IMAGE}")"
 
-# Wait for rate-limit-exempt /healthz with restricted ALLOWED_HOSTS
-ready=false
-for _ in $(seq 1 30); do
-  if docker exec "${CID}" python -c \
-    "import urllib.request; req = urllib.request.Request('http://127.0.0.1:8000/healthz', headers={'Host': '${TEST_HOST}'}); r = urllib.request.urlopen(req, timeout=5); assert r.status == 200"; then
-    ready=true
-    break
+  local ready=false
+  for _ in $(seq 1 30); do
+    if docker exec "${cid}" python -c \
+      "import urllib.request; req = urllib.request.Request('http://127.0.0.1:8000/healthz', headers={'Host': '${TEST_HOST}'}); r = urllib.request.urlopen(req, timeout=5); assert r.status == 200" >/dev/null 2>&1; then
+      ready=true
+      break
+    fi
+    sleep 0.5
+  done
+
+  if [ "${ready}" != "true" ]; then
+    docker logs "${cid}" || true
+    docker stop "${cid}" >/dev/null 2>&1 || true
+    echo "::error::Container (${label}) failed /healthz readiness check"
+    exit 1
   fi
-  sleep 0.5
-done
 
-if [ "${ready}" != "true" ]; then
-  docker logs "${CID}" || true
-  echo "::error::Container failed /healthz readiness check"
-  exit 1
-fi
-
-docker exec "${CID}" python - <<PY
+  if ! docker exec -i "${cid}" python - <<PY
 import urllib.error
 import urllib.request
 
@@ -75,5 +78,19 @@ try:
 except urllib.error.HTTPError as exc:
     assert exc.code == 400, f"Expected 400, got {exc.code}"
 
-print("All container smoke checks passed")
+print("All container smoke checks passed (${label})")
 PY
+  then
+    docker logs "${cid}" || true
+    docker stop "${cid}" >/dev/null 2>&1 || true
+    exit 1
+  fi
+
+  docker stop "${cid}" >/dev/null 2>&1 || true
+}
+
+# Mode 1: Bare read-only container with only /tmp writable (must fall back to /tmp/whoami-startpage-data)
+run_smoke_case "bare read-only (/tmp fallback)"
+
+# Mode 2: Hardened container with explicit writable /data/state mount
+run_smoke_case "read-only + /data/state tmpfs" --tmpfs /data/state

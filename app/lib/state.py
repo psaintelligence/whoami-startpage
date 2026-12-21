@@ -165,7 +165,12 @@ async def add_visit(hl: HLID) -> None:
 
     lock = await get_file_lock(visits_file)
     async with lock:
-        await asyncio.to_thread(_append_capped_json_sync, visits_file, datetime.now(UTC).isoformat(), MAX_VISITS_LIMIT)
+        try:
+            await asyncio.to_thread(
+                _append_capped_json_sync, visits_file, datetime.now(UTC).isoformat(), MAX_VISITS_LIMIT
+            )
+        except OSError as exc:
+            logger.warning("state_write_failed", extra={"path": str(visits_file), "error": str(exc)})
 
 
 async def add_fingerprint_data(hl: HLID, payload_type: str, data: dict[str, Any]) -> None:
@@ -182,7 +187,10 @@ async def add_fingerprint_data(hl: HLID, payload_type: str, data: dict[str, Any]
 
     lock = await get_file_lock(fingerprints_file)
     async with lock:
-        await asyncio.to_thread(_append_capped_json_sync, fingerprints_file, record, MAX_FINGERPRINTS_LIMIT)
+        try:
+            await asyncio.to_thread(_append_capped_json_sync, fingerprints_file, record, MAX_FINGERPRINTS_LIMIT)
+        except OSError as exc:
+            logger.warning("state_write_failed", extra={"path": str(fingerprints_file), "error": str(exc)})
 
 
 def get_ip_file(ip: str) -> Path:
@@ -221,7 +229,10 @@ async def add_ip_visit(ip: str, cookie: str, fingerprint: str | None = None) -> 
     }
     lock = await get_file_lock(ip_file)
     async with lock:
-        await asyncio.to_thread(_append_capped_json_sync, ip_file, record, MAX_VISITS_LIMIT)
+        try:
+            await asyncio.to_thread(_append_capped_json_sync, ip_file, record, MAX_VISITS_LIMIT)
+        except OSError as exc:
+            logger.warning("state_write_failed", extra={"path": str(ip_file), "error": str(exc)})
 
 
 async def add_thumbmark_visit(thumbmark_hash: str, cookie: str) -> None:
@@ -248,7 +259,10 @@ async def add_thumbmark_visit(thumbmark_hash: str, cookie: str) -> None:
 
     lock = await get_file_lock(mapping_file)
     async with lock:
-        await asyncio.to_thread(_append_capped_json_sync, mapping_file, record, MAX_THUMBMARK_MAPPING_LIMIT)
+        try:
+            await asyncio.to_thread(_append_capped_json_sync, mapping_file, record, MAX_THUMBMARK_MAPPING_LIMIT)
+        except OSError as exc:
+            logger.warning("state_write_failed", extra={"path": str(mapping_file), "error": str(exc)})
 
 
 def prune_old_state(retention_days: int | None = None) -> int:
