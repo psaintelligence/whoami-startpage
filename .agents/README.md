@@ -32,7 +32,7 @@ Context files explain what the project is, how it is built, and why.
 | File | Contains |
 |---|---|
 | [`context/architecture.md`](./context/architecture.md) | Stack, repo structure, data-flow phasing, core principles. |
-| [`context/architecture-decisions.md`](./context/architecture-decisions.md) | Lightweight ADRs: Python 3.13, no local venv, stateless design, sync Phase 1 / async Phase 3, image-redirect XS-Leak, lenient security headers, etc. |
+| [`context/architecture-decisions.md`](./context/architecture-decisions.md) | Lightweight ADRs: Python 3.13, no local venv, file-backed JSON state design, sync Phase 1 / async Phase 3, image-redirect XS-Leak, lenient security headers, etc. |
 | [`context/development-phase.md`](./context/development-phase.md) | Pre-alpha constraints: breaking changes allowed, no backward compatibility, refactor aggressively, keep docs current. |
 
 ---
@@ -67,7 +67,7 @@ Skills are invoked via the skill system. Load when task matches description.
 
 ### 1. Project Overview
 
-Build a lightweight, stateless, high-performance web application that serves as a "Daily Driver Start Page." The app inspects the user's browser session, network connection, and fingerprint observables, reporting them back in a clean, informative UI. The goal is to inform the user of their session's privacy and opsec footprint before they begin their daily web browsing.
+Build a lightweight, high-performance web application that serves as a "Daily Driver Start Page." The app inspects the user's browser session, network connection, and fingerprint observables, reporting them back in a clean, informative UI. The goal is to inform the user of their session's privacy and opsec footprint before they begin their daily web browsing.
 
 **Design Philosophy:**
 * **Speed First:** The initial page load and top-line data must be instantaneous. Slower tasks must run asynchronously without blocking the UI.
