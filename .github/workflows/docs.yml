@@ -1,4 +1,3 @@
-# Build-only while whoami-startpage is pre-alpha.
 name: docs
 
 on:
@@ -20,6 +19,17 @@ permissions: {}
 
 jobs:
   build:
+    if: github.event_name == 'pull_request'
     uses: psaintelligence/github-workflows-public/.github/workflows/docs-zensical-build.yml@b1e23c289c5910602283fec97d983607f673dd21 # v1.1.0
     permissions:
       contents: read
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    uses: psaintelligence/github-workflows-public/.github/workflows/docs-zensical.yml@b1e23c289c5910602283fec97d983607f673dd21 # v1.1.0
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    with:
+      deploy: true

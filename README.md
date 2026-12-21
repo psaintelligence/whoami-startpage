@@ -1,17 +1,15 @@
-# PSA Intelligence Whoami Startpage
+# Whoami Startpage
 
 [![Checks](https://github.com/psaintelligence/whoami-startpage/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/psaintelligence/whoami-startpage/actions/workflows/checks.yml)
 [![Docs](https://github.com/psaintelligence/whoami-startpage/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/psaintelligence/whoami-startpage/actions/workflows/docs.yml)
 ![Python](https://img.shields.io/badge/python-%3E%3D3.13-blue)
 [![License](https://img.shields.io/github/license/psaintelligence/whoami-startpage.svg)](https://github.com/psaintelligence/whoami-startpage/blob/main/LICENSE)
 
-Maintained by **[PSA Intelligence](https://github.com/psaintelligence)** — *Pre-Alpha (early active development)*.
+Authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)** — full documentation at **[psaintelligence.github.io/whoami-startpage](https://psaintelligence.github.io/whoami-startpage/)** *(Pre-Alpha — active development)*.
 
 A lightweight session health check tool. Open it in your browser before you start browsing and see what the internet sees about you — your IP address, geolocation, ISP, TLS fingerprint, HTTP headers, browser properties, storage counters, and whether any major platforms detect you as logged in.
 
 Designed to be clean and informative without the drama. Think of it as a medical chart, not a hacker terminal.
-
-Documentation is built locally via `make docs-build` while pre-alpha (GitHub Pages deployment will be enabled at release).
 
 ---
 

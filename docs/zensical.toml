@@ -24,6 +24,8 @@ nav = [
 [project.theme]
 variant = "classic"
 language = "en"
+logo = "assets/img/whoami-logo.svg"
+favicon = "assets/img/whoami-favicon.svg"
 features = [
   "navigation.expand",
   "navigation.top",
@@ -44,6 +46,10 @@ accent = "teal"
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
 link = "https://github.com/psaintelligence/whoami-startpage"
+
+[[project.extra.social]]
+icon = "octicons/browser-16"
+link = "https://www.psaintelligence.com"
 
 [project.markdown_extensions]
 abbr = {}

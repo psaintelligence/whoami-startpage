@@ -1,4 +1,6 @@
-# whoami-startpage
+# Whoami Startpage
+
+Authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)**.
 
 !!! warning "Pre-Alpha"
     `whoami-startpage` is currently in early active development (pre-alpha) and has not been released yet.
