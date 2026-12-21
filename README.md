@@ -3,7 +3,7 @@
 [![Checks](https://github.com/psaintelligence/whoami-startpage/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/psaintelligence/whoami-startpage/actions/workflows/checks.yml)
 [![Docs](https://github.com/psaintelligence/whoami-startpage/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/psaintelligence/whoami-startpage/actions/workflows/docs.yml)
 ![Python](https://img.shields.io/badge/python-%3E%3D3.13-blue)
-[![License](https://img.shields.io/github/license/psaintelligence/whoami-startpage.svg)](https://github.com/psaintelligence/whoami-startpage/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](https://github.com/psaintelligence/whoami-startpage/blob/main/LICENSE)
 
 Authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)** — full documentation at **[psaintelligence.github.io/whoami-startpage](https://psaintelligence.github.io/whoami-startpage/)** *(Pre-Alpha — active development)*.
 
