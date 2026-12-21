@@ -17,7 +17,7 @@ make dev-setup
 This does two things:
 
 1. `make vendor` — fetches the vendored ThumbmarkJS asset (`app/static/js/thumbmark.umd.js`).
-2. `make sync` — runs `./scripts/uv-exec sync --extra test` to install the app and test dependencies.
+2. `make sync` — runs `./scripts/uv-exec sync --group dev` to install the app and dev/test dependencies.
 
 ## Manual Steps (if not using Make)
 
@@ -30,14 +30,14 @@ bash scripts/fetch-vendor.sh
 ### 2. Install Python dependencies
 
 ```bash
-./scripts/uv-exec sync --extra test
+./scripts/uv-exec sync --group dev
 ```
 
-`--extra test` installs `pytest` and `pytest-asyncio` from `[project.optional-dependencies] test` in `pyproject.toml`.
+`--group dev` installs `basedpyright`, `pytest`, `pytest-asyncio`, and `ruff` from `[dependency-groups] dev` in `pyproject.toml`.
 
 ### 3. (Optional) GeoIP MMDB files
 
-The app expects MaxMind MMDB files in `$MMDB_DIR` (default `/data/mmdb`). In local development you can set:
+The app expects MaxMind MMDB files in `$MMDB_DIR` (default `/data/maxmind`). In local development you can set:
 
 ```bash
 export MMDB_DIR=/path/to/your/mmdb
@@ -54,7 +54,7 @@ make sync
 Or manually:
 
 ```bash
-./scripts/uv-exec sync --extra test --frozen
+./scripts/uv-exec sync --group dev --frozen
 ```
 
 ## Common Dev Commands
@@ -75,7 +75,7 @@ make test
 
 # Start dev server
 make run
-MMDB_DIR=/data/mmdb ./scripts/uv-exec run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+MMDB_DIR=/data/maxmind ./scripts/uv-exec run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ## DO NOT Do This
@@ -85,8 +85,8 @@ MMDB_DIR=/data/mmdb ./scripts/uv-exec run uvicorn app.main:app --reload --host 1
 uv sync
 uv run pytest
 
-# Wrong — installs only dependency-group extras, missing pytest/ruff
-uv sync --group dev
+# Wrong — omits dev dependency group, missing pytest/ruff/basedpyright
+./scripts/uv-exec sync
 ```
 
-See `.agent/workflows/uv-commands.md` for the full rationale and raw uv invocations.
+See `.agents/workflows/uv-commands.md` for the full rationale and raw uv invocations.

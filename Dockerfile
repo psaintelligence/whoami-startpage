@@ -31,8 +31,8 @@ RUN uv sync --locked --no-dev
 
 # Vendor and SHA-256 verify ThumbmarkJS without installing curl into the runtime image
 # ThumbmarkJS — https://github.com/thumbmarkjs/thumbmarkjs
-ARG THUMBMARK_VERSION=1.10.0
-ARG THUMBMARK_SHA256=5ada488a4a77730944f5e76b0d4590b4caedf74893ebc362eb6e606f301bc0d8
+ARG THUMBMARK_VERSION=1.13.0
+ARG THUMBMARK_SHA256=b4ac71c9b3d270df945293de7de9e2704c0725ce0275ffefe890647481170281
 RUN python3 -c '\
 import hashlib, pathlib, sys, urllib.request; \
 ver = sys.argv[1]; expected = sys.argv[2]; \
@@ -43,10 +43,10 @@ assert actual == expected, f"SHA-256 mismatch: expected {expected}, got {actual}
 pathlib.Path("app/static/js/thumbmark.umd.js").write_bytes(data)' \
     "${THUMBMARK_VERSION}" "${THUMBMARK_SHA256}"
 
-# Create non-root user and set directory permissions
+# Create non-root user and keep /app read-only to appuser (only /data/state is writable)
 RUN mkdir -p /data/state /data/maxmind && \
     useradd --create-home --uid 1000 --shell /usr/sbin/nologin appuser && \
-    chown -R appuser:appuser /app /data
+    chown -R appuser:appuser /data/state
 
 USER 1000:1000
 

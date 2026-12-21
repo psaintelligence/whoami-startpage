@@ -22,11 +22,17 @@
   function writeCookie(n) {
     const exp = new Date();
     exp.setFullYear(exp.getFullYear() + 2);
-    document.cookie = `${COOKIE_KEY}=${n}; expires=${exp.toUTCString()}; path=/; SameSite=Lax`;
+    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${COOKIE_KEY}=${n}; expires=${exp.toUTCString()}; path=/; SameSite=Lax${secure}`;
   }
 
-  const cookieCount = readCookie() + 1;
-  writeCookie(cookieCount);
+  let cookieCount = null;
+  if (navigator.cookieEnabled) {
+    const nextCookieCount = readCookie() + 1;
+    writeCookie(nextCookieCount);
+    const verified = readCookie();
+    cookieCount = verified > 0 ? verified : null;
+  }
 
   // ── localStorage ──────────────────────────────────────────────────────────
 
@@ -53,8 +59,9 @@
   // ── Render ────────────────────────────────────────────────────────────────
 
   function render(idbCount, cacheCount, faviconStatus) {
-    const lsFirstSeenFmt = lsFirstSeen
-      ? new Date(lsFirstSeen).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+    const lsDate = lsFirstSeen ? new Date(lsFirstSeen) : null;
+    const lsFirstSeenFmt = lsDate && !Number.isNaN(lsDate.getTime())
+      ? lsDate.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
       : NA;
 
     let discrepancy = NA;
@@ -73,7 +80,7 @@
       ['LocalStorage visits',   lsCount     ?? NA, 'Visit count stored in localStorage. Persists independently of cookies — a higher count than the cookie counter indicates the user cleared cookies without clearing localStorage, a common but imperfect privacy action.'],
       ['LocalStorage first',    lsFirstSeenFmt,     'Date of first visit recorded in localStorage. Survives cookie clears. If this predates the cookie visit count reaching 1, cookies were cleared after the first visit.'],
       ['Count discrepancy',     discrepancy,         'Difference between the cookie and localStorage visit counters. A non-zero value means different storage mechanisms have been cleared at different times. This mismatch is a meaningful opsec signal.'],
-      ['Favicon Cache',         faviconStatus ?? NA, 'Detects returning visitors via the favicon ETag cache. On first visit the browser downloads the favicon (HTTP 200). On return visits the browser revalidates the cached ETag and the server responds 304 — no cookie or localStorage needed. Survives cookie clears. Cleared only by clearing cached images/site data.'],
+      ['ETag Cache',            faviconStatus ?? NA, 'Detects returning visitors via a dedicated /api/probe/etag resource. On first visit the server returns HTTP 200 with an ETag. On return visits the browser revalidates that ETag and the server responds 304 — no cookie or localStorage needed.'],
     ]);
   }
 
@@ -119,24 +126,25 @@
     }).catch(() => null);
   }
 
-  // ── Favicon cache detection ──────────────────────────────────────────────
+  // ── Dedicated ETag cache-revalidation probe ─────────────────────────────
 
-  function detectFaviconCache() {
+  function detectEtagCache() {
     // The Fetch API transparently converts HTTP 304 Not Modified into status 200.
-    // Detect revalidated/cached favicon responses via the server's X-Favicon-Revalidated
+    // Detect revalidated/cached responses via the server's X-Cache-Probe-Revalidated
     // header or PerformanceResourceTiming (responseStatus === 304 / transferSize === 0).
+    const probePath = '/api/probe/etag';
     const prevCount = (typeof performance !== 'undefined' && performance.getEntriesByType)
-      ? performance.getEntriesByType('resource').filter(e => e.name.endsWith('/favicon.ico')).length
+      ? performance.getEntriesByType('resource').filter(e => e.name.endsWith(probePath)).length
       : 0;
 
-    return fetch('/favicon.ico', { cache: 'no-cache' })
+    return fetch(probePath, { cache: 'no-cache' })
       .then((r) => {
-        if (r.status === 304 || r.headers.get('X-Favicon-Revalidated') === 'true') {
+        if (r.status === 304 || r.headers.get('X-Cache-Probe-Revalidated') === 'true') {
           return 'Returning';
         }
         if (typeof performance !== 'undefined' && performance.getEntriesByType) {
           const entries = performance.getEntriesByType('resource')
-            .filter(e => e.name.endsWith('/favicon.ico'));
+            .filter(e => e.name.endsWith(probePath));
           const entry = entries.length > prevCount ? entries[entries.length - 1] : null;
           if (entry && (entry.responseStatus === 304 || entry.transferSize === 0)) {
             return 'Returning';
@@ -152,16 +160,18 @@
   // Render synchronous counters immediately, update when async results arrive
   render(null, null, NA);
 
-  Promise.all([idbIncrement(), cacheIncrement(), detectFaviconCache()]).then(([idbCount, cacheCount, faviconStatus]) => {
-    render(idbCount, cacheCount, faviconStatus);
-
-    fetch('/api/receive', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'storage_counters',
-        data: { cookieCount, lsCount, lsFirstSeen, ssCount, idbCount, cacheCount, faviconStatus },
-      }),
-    }).catch(() => {});
+  Promise.all([idbIncrement(), cacheIncrement(), detectEtagCache()]).then(([idbCount, cacheCount, etagStatus]) => {
+    render(idbCount, cacheCount, etagStatus);
+    if (window.WSP) {
+      window.WSP.publish('storage_counters', {
+        cookieCount,
+        lsCount,
+        lsFirstSeen,
+        ssCount,
+        idbCount,
+        cacheCount,
+        etagStatus,
+      });
+    }
   });
 })();

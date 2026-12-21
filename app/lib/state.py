@@ -1,11 +1,14 @@
 import asyncio
 import contextlib
+import hashlib
 import ipaddress
 import json
 import os
 import shutil
 import tempfile
+import time
 import weakref
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +18,11 @@ from hlid import HLID
 from app.lib import config
 from app.lib.logger import get_logger
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None  # type: ignore[assignment]
+
 logger = get_logger("wsp.state")
 
 # Hardcoded limit constants
@@ -22,6 +30,14 @@ MAX_VISITS_LIMIT = 1000
 MAX_FINGERPRINTS_LIMIT = 20
 MAX_THUMBMARK_MAPPING_LIMIT = 1000
 MIN_THUMBMARK_HASH_LEN = 4
+MAX_THUMBMARK_HASH_LEN = 128
+MAX_STARTUP_HEALTH_RECORDS = 1000
+
+# Fixed lock bucket count for cross-process flock serialization
+_FLOCK_BUCKETS = 64
+
+# Partitioned subdirectories eligible for TTL pruning (excludes app_state.json and .locks/)
+_PRUNABLE_SUBDIRS = ("cookie", "ip", "thumbprintjs")
 
 # Rate and exhaustion calculation constants
 MIN_TIME_DELTA_SECONDS = 3600  # 1 hour
@@ -42,6 +58,24 @@ async def get_file_lock(path: Path) -> asyncio.Lock:
     return lock
 
 
+@contextlib.contextmanager
+def _process_file_lock(path: Path) -> Iterator[None]:
+    """Acquire a cross-process flock using a fixed 64-bucket lock pool under STATE_DIR/.locks."""
+    if fcntl is None:
+        yield
+        return
+    bucket = hashlib.blake2b(str(path.resolve()).encode("utf-8"), digest_size=1).digest()[0] % _FLOCK_BUCKETS
+    lock_dir = config.STATE_DIR / ".locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / f"{bucket:02x}.lock"
+    with open(lock_path, "a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
 def _ensure_within_state_dir(path: Path) -> Path:
     """Verify that a resolved path stays strictly inside STATE_DIR."""
     state_root = config.STATE_DIR.resolve()
@@ -49,6 +83,11 @@ def _ensure_within_state_dir(path: Path) -> Path:
     if not resolved.is_relative_to(state_root):
         raise ValueError(f"Path escapes STATE_DIR: {resolved}")
     return resolved
+
+
+def _ensure_list(data: Any) -> list[Any]:
+    """Return data when it is already a list, otherwise an empty list."""
+    return data if isinstance(data, list) else []
 
 
 def _read_json_sync(path: Path) -> Any:
@@ -88,6 +127,16 @@ def _write_json_sync(path: Path, data: Any) -> None:
         raise
 
 
+def _append_capped_json_sync(path: Path, item: Any, max_items: int) -> None:
+    """Read, append, cap, and atomically rewrite a JSON list under a cross-process lock."""
+    with _process_file_lock(path):
+        items = _ensure_list(_read_json_sync(path))
+        items.append(item)
+        if len(items) > max_items:
+            items = items[-max_items:]
+        _write_json_sync(path, items)
+
+
 async def read_json(path: Path) -> Any:
     """Read a JSON file asynchronously in a separate thread."""
     return await asyncio.to_thread(_read_json_sync, path)
@@ -109,36 +158,31 @@ def get_cookie_dir(hl: HLID) -> Path:
 
 async def add_visit(hl: HLID) -> None:
     """Record a visit timestamp for a given HLID, keeping up to last 1000."""
+    if not config.STATE_ENABLED:
+        return
     cookie_dir = get_cookie_dir(hl)
     visits_file = cookie_dir / "visits.json"
 
     lock = await get_file_lock(visits_file)
     async with lock:
-        visits = await read_json(visits_file) or []
-        now_str = datetime.now(UTC).isoformat()
-        visits.append(now_str)
-        if len(visits) > MAX_VISITS_LIMIT:
-            visits = visits[-MAX_VISITS_LIMIT:]
-        await write_json(visits_file, visits)
+        await asyncio.to_thread(_append_capped_json_sync, visits_file, datetime.now(UTC).isoformat(), MAX_VISITS_LIMIT)
 
 
 async def add_fingerprint_data(hl: HLID, payload_type: str, data: dict[str, Any]) -> None:
     """Record client fingerprint payload for a given HLID, keeping up to last 20."""
+    if not config.STATE_ENABLED:
+        return
     cookie_dir = get_cookie_dir(hl)
     fingerprints_file = cookie_dir / "fingerprints.json"
+    record = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "type": payload_type,
+        "data": data,
+    }
 
     lock = await get_file_lock(fingerprints_file)
     async with lock:
-        fingerprints = await read_json(fingerprints_file) or []
-        record = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "type": payload_type,
-            "data": data,
-        }
-        fingerprints.append(record)
-        if len(fingerprints) > MAX_FINGERPRINTS_LIMIT:
-            fingerprints = fingerprints[-MAX_FINGERPRINTS_LIMIT:]
-        await write_json(fingerprints_file, fingerprints)
+        await asyncio.to_thread(_append_capped_json_sync, fingerprints_file, record, MAX_FINGERPRINTS_LIMIT)
 
 
 def get_ip_file(ip: str) -> Path:
@@ -162,7 +206,7 @@ def get_ip_file(ip: str) -> Path:
 
 async def add_ip_visit(ip: str, cookie: str, fingerprint: str | None = None) -> None:
     """Record a visit from a valid IP address with associated cookie and fingerprint, keeping last 1000."""
-    if not ip:
+    if not config.STATE_ENABLED or not ip:
         return
     try:
         ipaddress.ip_address(ip.strip())
@@ -170,28 +214,24 @@ async def add_ip_visit(ip: str, cookie: str, fingerprint: str | None = None) -> 
         return
 
     ip_file = get_ip_file(ip)
+    record = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "cookie": cookie,
+        "fingerprint": fingerprint,
+    }
     lock = await get_file_lock(ip_file)
     async with lock:
-        visits = await read_json(ip_file) or []
-        record = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "cookie": cookie,
-            "fingerprint": fingerprint,
-        }
-        visits.append(record)
-        if len(visits) > MAX_VISITS_LIMIT:
-            visits = visits[-MAX_VISITS_LIMIT:]
-        await write_json(ip_file, visits)
+        await asyncio.to_thread(_append_capped_json_sync, ip_file, record, MAX_VISITS_LIMIT)
 
 
 async def add_thumbmark_visit(thumbmark_hash: str, cookie: str) -> None:
     """Record a visit associated with a ThumbmarkJS hash, keeping last 1000."""
-    if not thumbmark_hash or not cookie:
+    if not config.STATE_ENABLED or not thumbmark_hash or not cookie:
         return
     thumbmark_hash = "".join(c for c in thumbmark_hash if c.isalnum() or c in ("-", "_")).strip()
     cookie = "".join(c for c in cookie if c.isalnum() or c in ("-", "_")).strip()
 
-    if len(thumbmark_hash) < MIN_THUMBMARK_HASH_LEN:
+    if len(thumbmark_hash) < MIN_THUMBMARK_HASH_LEN or len(thumbmark_hash) > MAX_THUMBMARK_HASH_LEN:
         return
 
     first_two = thumbmark_hash[:2]
@@ -200,23 +240,59 @@ async def add_thumbmark_visit(thumbmark_hash: str, cookie: str) -> None:
     mapping_file = _ensure_within_state_dir(
         config.STATE_DIR / "thumbprintjs" / first_two / second_two / f"{thumbmark_hash}-visits.json"
     )
+    record = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "fingerprint": thumbmark_hash,
+        "cookie": cookie,
+    }
 
     lock = await get_file_lock(mapping_file)
     async with lock:
-        visits = await read_json(mapping_file) or []
-        record = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "fingerprint": thumbmark_hash,
-            "cookie": cookie,
-        }
-        visits.append(record)
-        if len(visits) > MAX_THUMBMARK_MAPPING_LIMIT:
-            visits = visits[-MAX_THUMBMARK_MAPPING_LIMIT:]
-        await write_json(mapping_file, visits)
+        await asyncio.to_thread(_append_capped_json_sync, mapping_file, record, MAX_THUMBMARK_MAPPING_LIMIT)
+
+
+def prune_old_state(retention_days: int | None = None) -> int:
+    """Remove partitioned JSON state files older than retention_days and clean empty dirs.
+
+    Never removes app_state.json or .locks/. Returns the count of deleted files.
+    """
+    days = config.STATE_RETENTION_DAYS if retention_days is None else retention_days
+    if not config.STATE_ENABLED or days <= 0 or not config.STATE_DIR.exists():
+        return 0
+
+    cutoff = time.time() - (days * SECONDS_PER_DAY)
+    removed = 0
+
+    for subdir_name in _PRUNABLE_SUBDIRS:
+        root = config.STATE_DIR / subdir_name
+        if not root.exists():
+            continue
+        for dirpath, _dirnames, filenames in os.walk(root, topdown=False):
+            current = Path(dirpath)
+            for fname in filenames:
+                if not fname.endswith(".json"):
+                    continue
+                fpath = current / fname
+                try:
+                    if fpath.stat().st_mtime < cutoff:
+                        fpath.unlink()
+                        removed += 1
+                except OSError as exc:
+                    logger.warning("state_prune_error", extra={"path": str(fpath), "error": str(exc)})
+            with contextlib.suppress(OSError):
+                current.rmdir()
+
+    if removed > 0:
+        logger.info("state_pruned", extra={"removed_files": removed, "retention_days": days})
+    return removed
 
 
 def record_startup_health() -> None:
     """Measure disk space and inode usage, save to app_state.json, and log rate-to-exhaustion report."""
+    if not config.STATE_ENABLED:
+        logger.info("state_disabled", extra={"detail": "STATE_ENABLED=false; skipping JSON state persistence"})
+        return
+
     try:
         config.STATE_DIR.mkdir(parents=True, exist_ok=True)
     except Exception as e:
@@ -249,10 +325,8 @@ def record_startup_health() -> None:
         except Exception as e:
             logger.error(f"Error reading inode usage: {e}")
 
-    # 3. Read and append to app_state.json
+    # 3. Read and append to app_state.json under cross-process lock
     app_state_file = config.STATE_DIR / "app_state.json"
-    history = _read_json_sync(app_state_file) or []
-
     now_str = datetime.now(UTC).isoformat()
     record: dict[str, Any] = {
         "timestamp": now_str,
@@ -263,10 +337,13 @@ def record_startup_health() -> None:
         record["used_inodes"] = used_inodes
         record["total_inodes"] = total_inodes
 
-    history.append(record)
-
     try:
-        _write_json_sync(app_state_file, history)
+        with _process_file_lock(app_state_file):
+            history = _ensure_list(_read_json_sync(app_state_file))
+            history.append(record)
+            if len(history) > MAX_STARTUP_HEALTH_RECORDS:
+                history = [history[0], *history[-(MAX_STARTUP_HEALTH_RECORDS - 1) :]]
+            _write_json_sync(app_state_file, history)
     except Exception as e:
         logger.error(f"Error writing app state history: {e}")
         return

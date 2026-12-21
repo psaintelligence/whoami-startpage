@@ -11,16 +11,16 @@
   <div class="card-body">
     <div class="ip-hero">{{ phase1.ip }}</div>
     <div class="ip-sub">
-      {%- if phase1.geoip.city %}{{ phase1.geoip.city }}, {% endif -%}
+      {%- if phase1.geoip.city %}{{ phase1.geoip.city }}{% if phase1.geoip.asn %}, {% endif %}{% endif -%}
       {%- if phase1.geoip.asn %}{{ phase1.geoip.asn }}{% endif -%}
     </div>
     <div class="kv kv--mt">
       <div class="kv-row">
-        <span class="kv-key" data-tip="Country code injected by Cloudflare from the edge node that handled this TCP connection. Derived from Cloudflare's own IP intelligence, not a header the client can control. Highly reliable.">Country (CF)</span>
+        <span class="kv-key" tabindex="0" data-tip="Country code injected by Cloudflare from the edge node that handled this TCP connection. Derived from Cloudflare's own IP intelligence, not a header the client can control. Highly reliable.">Country (CF)</span>
         <span class="kv-val">{{ phase1.cf_ipcountry or na }}</span>
       </div>
       <div class="kv-row">
-        <span class="kv-key" data-tip="Country resolved from the local MaxMind GeoLite2-City database. Country-level accuracy is high; city-level is around 70%. A discrepancy with the CF country is a strong indicator of VPN or proxy use.">Country (GeoIP)</span>
+        <span class="kv-key" tabindex="0" data-tip="Country resolved from the local MaxMind GeoLite2-City database. Country-level accuracy is high; city-level is around 70%. A discrepancy with the CF country is a strong indicator of VPN or proxy use.">Country (GeoIP)</span>
         <span class="kv-val">
           {%- if phase1.geoip.country -%}
             {{ phase1.geoip.country }}{% if phase1.geoip.country_iso %} ({{ phase1.geoip.country_iso }}){% endif %}
@@ -28,11 +28,11 @@
         </span>
       </div>
       <div class="kv-row">
-        <span class="kv-key" data-tip="Autonomous System Organisation that owns this IP range, from MaxMind GeoLite2-ASN. Identifies the ISP or network operator — e.g. a residential ISP, corporate network, VPN provider, or cloud datacenter.">ISP</span>
+        <span class="kv-key" tabindex="0" data-tip="Autonomous System Organisation that owns this IP range, from MaxMind GeoLite2-ASN. Identifies the ISP or network operator — e.g. a residential ISP, corporate network, VPN provider, or cloud datacenter.">ISP</span>
         <span class="kv-val">{{ phase1.geoip.isp or na }}</span>
       </div>
       <div class="kv-row">
-        <span class="kv-key" data-tip="Cloudflare Ray ID — a unique identifier for this request. Encodes the Cloudflare datacenter that handled it. Only present when Cloudflare sits in front of this server.">CF Ray</span>
+        <span class="kv-key" tabindex="0" data-tip="Cloudflare Ray ID — a unique identifier for this request. Encodes the Cloudflare datacenter that handled it. Only present when Cloudflare sits in front of this server.">CF Ray</span>
         <span class="kv-val mono">{{ phase1.cf_ray or na }}</span>
       </div>
     </div>

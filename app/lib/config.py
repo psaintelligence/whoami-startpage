@@ -28,11 +28,39 @@ except Exception:
 
 STATE_DIR: Path = Path(os.getenv("STATE_DIR", _default_state))
 
+# Enable/disable persistent JSON state writes (set false for strict stateless mode)
+STATE_ENABLED: bool = os.getenv("STATE_ENABLED", "true").strip().lower() not in ("false", "0", "no")
+
+DEFAULT_STATE_RETENTION_DAYS = 30
+
+
+def parse_state_retention_days(raw: str) -> int:
+    """Parse STATE_RETENTION_DAYS into a non-negative int (0 disables pruning)."""
+    token = raw.strip()
+    if not token:
+        return DEFAULT_STATE_RETENTION_DAYS
+    try:
+        value = int(token)
+        if value < 0:
+            raise ValueError("negative retention")
+        return value
+    except ValueError:
+        logger.warning("invalid_state_retention_days", extra={"value": token})
+        return DEFAULT_STATE_RETENTION_DAYS
+
+
+STATE_RETENTION_DAYS: int = parse_state_retention_days(
+    os.getenv("STATE_RETENTION_DAYS", str(DEFAULT_STATE_RETENTION_DAYS))
+)
+
 # Secret key for HLID signature validation (minimum 16 characters).
 # Never fall back to a hardcoded static secret: generate an ephemeral per-process
 # CSPRNG secret with a warning when unset.
+MIN_HLID_SECRET_LEN = 16
 _env_hlid_secret = os.getenv("HLID_SECRET", "").strip()
 if _env_hlid_secret:
+    if len(_env_hlid_secret) < MIN_HLID_SECRET_LEN:
+        raise ValueError(f"HLID_SECRET must be at least {MIN_HLID_SECRET_LEN} characters long")
     HLID_SECRET: str = _env_hlid_secret
 else:
     HLID_SECRET = secrets.token_urlsafe(32)

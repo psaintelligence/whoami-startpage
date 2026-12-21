@@ -219,3 +219,40 @@ def test_close_readers_closes_and_clears() -> None:
     asn_reader.close.assert_called_once()
     assert app.lib.geoip._city_db is None
     assert app.lib.geoip._asn_db is None
+
+
+def test_city_db_closes_when_file_removed(tmp_path: Path) -> None:
+    """_city closes and clears its cached reader when the MMDB file disappears."""
+    mmdb_file = tmp_path / "GeoLite2-City.mmdb"
+    mmdb_file.write_bytes(b"v1")
+    reader_v1 = Mock()
+
+    with (
+        patch("app.lib.geoip.MMDB_DIR", tmp_path),
+        patch("app.lib.geoip._open", return_value=reader_v1),
+    ):
+        close_readers()
+        assert _city() is reader_v1
+        mmdb_file.unlink()
+        assert _city() is None
+        reader_v1.close.assert_called_once()
+
+
+def test_asn_db_reloads_when_file_updated(tmp_path: Path) -> None:
+    """_asn reloads and closes the previous Reader when mtime changes."""
+    mmdb_file = tmp_path / "GeoLite2-ASN.mmdb"
+    mmdb_file.write_bytes(b"v1")
+    reader_v1 = Mock()
+    reader_v2 = Mock()
+
+    with (
+        patch("app.lib.geoip.MMDB_DIR", tmp_path),
+        patch("app.lib.geoip._open", side_effect=[reader_v1, reader_v2]) as mock_open,
+    ):
+        close_readers()
+        assert _asn() is reader_v1
+        st = mmdb_file.stat()
+        os.utime(mmdb_file, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+        assert _asn() is reader_v2
+        reader_v1.close.assert_called_once()
+        assert mock_open.call_count == 2

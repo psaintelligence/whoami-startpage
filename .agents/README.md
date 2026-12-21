@@ -83,7 +83,7 @@ Build a lightweight, stateless, high-performance web application that serves as 
 * **Rate Limiting:** slowapi / limits.
 * **Logging:** `python-json-logger` for structured JSON server logs to stdout.
 * **Deployment:** Docker and Docker Compose.
-* **Network:** Cloudflare Tunnel (`cloudflared`) sidecar in `docker-compose.yml`; Cloudflare Managed Transform headers (`CF-Connecting-IP`, `cf-ja3-hash`, `cf-ja4`) provide IP and TLS fingerprints in production.
+* **Network:** External Cloudflare Tunnel (`cloudflared`) or reverse proxy sits in front of `127.0.0.1:8000`; Cloudflare Managed Transform headers (`CF-Connecting-IP`, `cf-ja3-hash`, `cf-ja4`, `cf-ray`, `cf-ipcountry`) provide IP, TLS fingerprints, and edge metadata only when the direct peer matches `TRUSTED_PROXIES`.
 
 ### 3. Data Flow & Feature Phasing
 

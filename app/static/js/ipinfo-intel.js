@@ -1,9 +1,22 @@
 // Phase 3a: fetch IP threat intelligence from the backend and populate the card.
 
 fetch('/api/intel')
-  .then(r => r.json())
-  .then(d => {
+  .then(async (r) => {
     const card = document.getElementById('intel-card');
+    if (!r.ok) {
+      let msg = r.status === 429 ? 'Rate limit exceeded (HTTP 429)' : `Request failed (HTTP ${r.status})`;
+      try {
+        const body = await r.json();
+        if (body && (body.error || body.detail)) {
+          msg = String(body.error || body.detail);
+        }
+      } catch (_) {}
+      card.innerHTML = `<p class="card-status">${escHtml(msg)}</p>`;
+      if (window.WSP) window.WSP.publish('ip_intel', { error: msg });
+      return;
+    }
+    const d = await r.json();
+    if (window.WSP) window.WSP.publish('ip_intel', d);
     if (d.error) {
       card.innerHTML = `<p class="card-status">${escHtml(d.error)}</p>`;
       return;
@@ -20,4 +33,5 @@ fetch('/api/intel')
   .catch(() => {
     document.getElementById('intel-card').innerHTML =
       '<p class="card-status">Request failed</p>';
+    if (window.WSP) window.WSP.publish('ip_intel', { error: 'Request failed' });
   });

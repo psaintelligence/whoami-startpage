@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import re
 from pathlib import Path
 
@@ -8,11 +9,13 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from hlid import HLID
 
+from app import __version__
 from app.lib.config import HLID_SECRET
 from app.lib.logger import get_logger
-from app.lib.network import is_https_request
+from app.lib.network import etag_matches, is_https_request
 from app.lib.rate_limit import PAGE, limiter
 from app.lib.state import add_ip_visit, add_visit
+from app.lib.xsleak_targets import XSLEAK_TARGETS, client_xsleak_targets, known_svg_titles
 from app.routes import extract_phase1
 
 FAVICON_PATH = Path(__file__).parent.parent / "static" / "img" / "favicon.svg"
@@ -37,27 +40,7 @@ templates = Jinja2Templates(directory=BASE_DIR / "templates")
 def load_svg_icons(img_path: Path = BASE_DIR / "static/img") -> dict[str, str]:
     """Load SVG icon files and return them as strings with accessibility attributes."""
     icons: dict[str, str] = {}
-    known_titles = {
-        "google": "Google",
-        "microsoft": "Microsoft",
-        "facebook": "Facebook",
-        "x": "Twitter/X",
-        "whatsapp": "WhatsApp",
-        "telegram": "Telegram",
-        "discord": "Discord",
-        "slack": "Slack",
-        "wechat": "WeChat",
-        "zoom": "Zoom",
-        "github": "GitHub",
-        "amazon": "Amazon",
-        "reddit": "Reddit",
-        "dropbox": "Dropbox",
-        "linkedin": "LinkedIn",
-        "instagram": "Instagram",
-        "pinterest": "Pinterest",
-        "spotify": "Spotify",
-        "paypal": "PayPal",
-    }
+    known_titles = known_svg_titles()
 
     for svg_path in img_path.glob("*.svg"):
         name = svg_path.stem
@@ -96,8 +79,19 @@ def load_svg_icons(img_path: Path = BASE_DIR / "static/img") -> dict[str, str]:
     return icons
 
 
-# Load icons once at module import
-SVG_ICONS = load_svg_icons()
+@functools.lru_cache(maxsize=1)
+def _load_favicon_bytes() -> bytes:
+    """Read and cache the favicon SVG bytes in memory."""
+    return FAVICON_PATH.read_bytes()
+
+
+_etag_matches = etag_matches
+
+
+@router.get("/healthz")
+async def healthz() -> dict[str, str]:
+    """Rate-limit-exempt liveness probe for container healthchecks."""
+    return {"status": "ok", "version": __version__}
 
 
 @router.get("/favicon.ico")
@@ -109,7 +103,7 @@ async def favicon(request: Request) -> Response:
     The X-Favicon-Revalidated header lets client-side JS distinguish 304 responses
     despite the Fetch API transparently converting 304 into status 200.
     """
-    if request.headers.get("if-none-match") == FAVICON_ETAG:
+    if _etag_matches(request.headers.get("if-none-match"), FAVICON_ETAG):
         return Response(
             status_code=304,
             headers={
@@ -118,7 +112,7 @@ async def favicon(request: Request) -> Response:
                 "X-Favicon-Revalidated": "true",
             },
         )
-    content = FAVICON_PATH.read_bytes()
+    content = _load_favicon_bytes()
     return Response(
         content=content,
         media_type="image/svg+xml",
@@ -159,7 +153,13 @@ async def index(request: Request) -> Response:
     response = templates.TemplateResponse(
         request,
         "index.html",
-        {"phase1": phase1, "svg_icons": SVG_ICONS, "na": "—"},
+        {
+            "phase1": phase1,
+            "svg_icons": load_svg_icons(),
+            "xsleak_targets": XSLEAK_TARGETS,
+            "xsleak_targets_client": client_xsleak_targets(),
+            "na": "—",
+        },
     )
     response.set_cookie(
         key="wsp_uid",

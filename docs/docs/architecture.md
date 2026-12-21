@@ -8,6 +8,8 @@
 flowchart LR
     B[Browser] -->|"GET /"| A[FastAPI App]
     B -->|"GET /favicon.ico"| A
+    B -->|"GET /healthz"| A
+    B -->|"GET /api/probe/etag"| A
     B -->|"GET /api/me"| A
     B -->|"GET /api/intel"| A
     B -->|"POST /api/receive"| A

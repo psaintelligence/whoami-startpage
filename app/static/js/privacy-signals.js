@@ -3,7 +3,6 @@
 (function () {
   const nav = navigator;
   const win = window;
-  const screen = win.screen;
 
   const data = {
     viewport:     `${win.innerWidth}x${win.innerHeight}`,
@@ -43,12 +42,9 @@
 
   function finish(permissions) {
     render(permissions);
-
-    fetch('/api/receive', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'privacy_signals', data: { ...data, permissions } }),
-    }).catch(() => {});
+    if (window.WSP) {
+      window.WSP.publish('privacy_signals', { ...data, permissions });
+    }
   }
 
   if (!nav.permissions || typeof nav.permissions.query !== 'function') {

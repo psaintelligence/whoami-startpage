@@ -253,3 +253,149 @@ def test_record_startup_health_exhaustion_estimation(caplog) -> None:
 
         assert any("Estimate:" in r.message and "0.20 months" in r.message for r in caplog.records)
         assert os.path.exists(app_state_file)
+
+
+@pytest.mark.asyncio
+async def test_add_thumbmark_visit_rejects_short_and_oversized_hashes() -> None:
+    """add_thumbmark_visit skips hashes shorter than 4 chars or longer than 128 chars."""
+    cookie = str(HLID(secret=config.HLID_SECRET))
+    await state.add_thumbmark_visit("abc", cookie)
+    await state.add_thumbmark_visit("x" * (state.MAX_THUMBMARK_HASH_LEN + 1), cookie)
+    assert not (config.STATE_DIR / "thumbprintjs").exists()
+
+
+@pytest.mark.asyncio
+async def test_corrupted_non_list_json_recovers_cleanly() -> None:
+    """Non-list JSON in visits.json or app_state.json is safely reset instead of crashing."""
+    hl = HLID(secret=config.HLID_SECRET)
+    visits_file = state.get_cookie_dir(hl) / "visits.json"
+    state._write_json_sync(visits_file, {"corrupt": True})
+
+    await state.add_visit(hl)
+    data = json.loads(visits_file.read_text(encoding="utf-8"))
+    assert isinstance(data, list)
+    assert len(data) == 1
+
+    app_state_file = config.STATE_DIR / "app_state.json"
+    state._write_json_sync(app_state_file, {"corrupt": True})
+    state.record_startup_health()
+    history = json.loads(app_state_file.read_text(encoding="utf-8"))
+    assert isinstance(history, list)
+    assert len(history) == 1
+
+
+def test_record_startup_health_caps_history_and_preserves_baseline() -> None:
+    """app_state.json is capped at MAX_STARTUP_HEALTH_RECORDS while keeping history[0]."""
+    app_state_file = config.STATE_DIR / "app_state.json"
+    base_ts = datetime.now(UTC) - timedelta(days=10)
+    history = [
+        {
+            "timestamp": (base_ts + timedelta(minutes=i)).isoformat(),
+            "used_bytes": 1000,
+            "total_bytes": 5000,
+        }
+        for i in range(state.MAX_STARTUP_HEALTH_RECORDS)
+    ]
+    baseline_ts = history[0]["timestamp"]
+    state._write_json_sync(app_state_file, history)
+
+    state.record_startup_health()
+    updated = json.loads(app_state_file.read_text(encoding="utf-8"))
+    assert len(updated) == state.MAX_STARTUP_HEALTH_RECORDS
+    assert updated[0]["timestamp"] == baseline_ts
+
+
+def test_record_startup_health_zero_growth(caplog) -> None:
+    """Zero disk/inode growth logs the no-growth message."""
+    app_state_file = config.STATE_DIR / "app_state.json"
+    t1 = datetime.now(UTC) - timedelta(days=2)
+    state._write_json_sync(
+        app_state_file,
+        [
+            {
+                "timestamp": t1.isoformat(),
+                "used_bytes": 1000,
+                "total_bytes": 5000,
+                "used_inodes": 100,
+                "total_inodes": 500,
+            }
+        ],
+    )
+    with patch("shutil.disk_usage") as mock_disk, patch("os.statvfs") as mock_statvfs:
+        mock_disk.return_value = MagicMock(total=5000, used=1000, free=4000)
+        mock_statvfs.return_value = MagicMock(f_files=500, f_ffree=400)
+        with caplog.at_level("INFO"):
+            state.record_startup_health()
+    assert any("No growth" in r.message for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_add_visit_preserves_all_entries() -> None:
+    """Concurrent add_visit calls serialize on the per-file lock without losing writes."""
+    import asyncio
+
+    hl = HLID(secret=config.HLID_SECRET)
+    await asyncio.gather(*(state.add_visit(hl) for _ in range(10)))
+    visits_file = state.get_cookie_dir(hl) / "visits.json"
+    data = json.loads(visits_file.read_text(encoding="utf-8"))
+    assert len(data) == 10
+
+
+@pytest.mark.asyncio
+async def test_state_disabled_skips_all_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """When STATE_ENABLED is false, all state writers and startup health are no-ops."""
+    monkeypatch.setattr(config, "STATE_ENABLED", False)
+    hl = HLID(secret=config.HLID_SECRET)
+
+    await state.add_visit(hl)
+    await state.add_fingerprint_data(hl, "batch", {})
+    await state.add_ip_visit("8.8.8.8", str(hl))
+    await state.add_thumbmark_visit("abcdef1234", str(hl))
+    state.record_startup_health()
+
+    assert list(config.STATE_DIR.iterdir()) == []
+    assert state.prune_old_state(1) == 0
+
+
+def test_prune_old_state_removes_expired_and_keeps_fresh_and_app_state() -> None:
+    """prune_old_state removes expired partitioned JSON files and empty dirs, keeping app_state.json."""
+    import time
+
+    old_file = config.STATE_DIR / "cookie" / "2020" / "01" / "01" / "old-hlid" / "visits.json"
+    fresh_file = config.STATE_DIR / "ip" / "ipv4" / "8" / "8" / "8" / "8.8.8.8-visits.json"
+    app_state_file = config.STATE_DIR / "app_state.json"
+
+    state._write_json_sync(old_file, ["2020-01-01T00:00:00+00:00"])
+    state._write_json_sync(fresh_file, [{"timestamp": "now"}])
+    state._write_json_sync(app_state_file, [{"timestamp": "2020-01-01T00:00:00+00:00"}])
+
+    old_time = time.time() - (45 * 86400)
+    os.utime(old_file, (old_time, old_time))
+    os.utime(app_state_file, (old_time, old_time))
+
+    removed = state.prune_old_state(retention_days=30)
+    assert removed == 1
+    assert not old_file.exists()
+    assert not (config.STATE_DIR / "cookie").exists()
+    assert fresh_file.exists()
+    assert app_state_file.exists()
+
+
+def test_vendor_env_matches_dockerfile() -> None:
+    """Dockerfile THUMBMARK_VERSION/SHA256 ARGs stay in sync with scripts/vendor.env."""
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent
+    vendor_env = (repo_root / "scripts" / "vendor.env").read_text(encoding="utf-8")
+    dockerfile = (repo_root / "Dockerfile").read_text(encoding="utf-8")
+
+    values: dict[str, str] = {}
+    for line in vendor_env.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, val = line.split("=", 1)
+        values[key.strip()] = val.strip().strip('"')
+
+    assert f"ARG THUMBMARK_VERSION={values['THUMBMARK_VERSION']}" in dockerfile
+    assert f"ARG THUMBMARK_SHA256={values['THUMBMARK_SHA256']}" in dockerfile

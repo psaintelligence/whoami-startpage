@@ -30,7 +30,7 @@ The wrapper exports exactly the required environment variables and then executes
 ./scripts/uv-exec run ruff check --fix app/
 
 # Sync dependencies
-./scripts/uv-exec sync --extra test
+./scripts/uv-exec sync --group dev
 
 # Start dev server
 ./scripts/uv-exec run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
@@ -62,7 +62,7 @@ uv run pytest tests/ -v
 UV_PROJECT_ENVIRONMENT=${HOME}/.local/venvs/whoami-startpage \
 UV_CACHE_DIR=/tmp/.uv-cache-whoami-startpage \
 UV_LINK_MODE=copy \
-uv sync --extra test
+uv sync --group dev
 ```
 
 ## Required Environment Variables
@@ -76,5 +76,5 @@ uv sync --extra test
 ## Common Mistakes
 
 - **Running `uv` without the wrapper or env prefix.** This creates `.venv/` in the repository and ignores the project's required cache/link settings.
-- **Using `--group dev` instead of `--extra test`.** `whoami-startpage` defines dev/test dependencies under `[project.optional-dependencies] test`, not a dependency group.
-- **Forgetting `--extra test`.** Without it, `pytest` and `pytest-asyncio` will not be installed.
+- **Using `--extra test` instead of `--group dev`.** `whoami-startpage` defines dev/test dependencies under PEP 735 `[dependency-groups] dev`.
+- **Forgetting `--group dev`.** Without it, `pytest`, `pytest-asyncio`, `ruff`, and `basedpyright` will not be installed.

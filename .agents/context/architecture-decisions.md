@@ -37,18 +37,18 @@ Format: lightweight ADR — Status / Context / Decision / Consequences.
 
 ---
 
-## ADR-3: Stateless — no database
+## ADR-3: Lightweight JSON state — no relational database
 
 **Status:** Accepted
 
-**Context:** The tool's purpose is to show what is observable about the *current* request/session. Persistence would create privacy and compliance risks and add no core value.
+**Context:** The tool needs lightweight visit/fingerprint correlation and startup disk-health trends without running a relational database server.
 
 **Decision:**
-- No database.
-- No user profiles, history, or sessions stored server-side.
-- Only ephemeral in-memory caches (e.g., 24h IPinfo cache, 24h SVG icon cache).
+- No relational database server.
+- Persist bounded, partitioned, atomically written JSON files under `STATE_DIR` (cookie visits/fingerprints tied to HMAC-signed `wsp_uid` HLID cookies, validated IP visits, ThumbmarkJS hash mappings, and startup disk/inode health history).
+- Keep ephemeral in-memory caches for expensive lookups (e.g., 24h IPinfo cache, 24h SVG icon cache).
 
-**Consequences:** Simple ops, easier to reason about privacy. Does not support historical comparisons or multi-request state.
+**Consequences:** Simple ops and no database dependency; requires careful per-file locking, path-traversal guards, and disk/inode monitoring (single-process only).
 
 ---
 
@@ -153,7 +153,7 @@ Format: lightweight ADR — Status / Context / Decision / Consequences.
 **Decision:**
 - Use `slowapi` with `limits` backend.
 - Three tiers: `PAGE` (light), `API_LIGHT` (moderate), `API_HEAVY` (strict).
-- Limits apply to `/api/me`, `/api/intel`, `/api/log-client`, and `GET /`.
+- Limits apply to `/api/me`, `/api/intel`, `/api/receive`, and `GET /`. (`GET /healthz` is intentionally rate-limit-exempt for container healthchecks.)
 
 **Consequences:** Simple in-process rate limiting. Not distributed across multiple server instances.
 
@@ -168,21 +168,21 @@ Format: lightweight ADR — Status / Context / Decision / Consequences.
 **Decision:**
 - Use `python-json-logger` for all logs.
 - Logs include `timestamp`, `level`, `client_ip`, `ja3_hash`, and the JSON payload/message.
-- `/api/log-client` writes the client payload to stdout as a structured log rather than storing it.
+- `/api/receive` emits client payloads to stdout as structured JSON logs and persists bounded JSON state under `STATE_DIR`.
 
 **Consequences:** Compatible with container log shippers. No persistence layer needed.
 
 ---
 
-## ADR-12: Cloudflare Tunnel sidecar for public access
+## ADR-12: External Cloudflare Tunnel / reverse proxy for public access
 
 **Status:** Accepted
 
-**Context:** The project is designed to be exposed to the public internet for demonstration. We want TLS + tunnel without managing reverse-proxy config.
+**Context:** The project is designed to be exposed to the public internet for demonstration. We want TLS + tunnel without managing TLS termination inside the app container.
 
 **Decision:**
-- Docker Compose includes a `cloudflared` service that creates an outbound tunnel to Cloudflare.
-- The app container does not terminate TLS directly.
-- Cloudflare Managed Transform headers (`CF-Connecting-IP`, `cf-ja3-hash`, `cf-ja4`) are expected in production.
+- Deploy an external `cloudflared` tunnel or reverse proxy in front of the `app` service (not bundled in `docker-compose.yml`).
+- The app container binds to `127.0.0.1:8000` and does not terminate TLS directly.
+- Cloudflare Managed Transform headers (`CF-Connecting-IP`, `cf-ja3-hash`, `cf-ja4`, `cf-ray`, `cf-ipcountry`) are honored only when the direct TCP peer matches `TRUSTED_PROXIES`.
 
 **Consequences:** Easy public HTTPS endpoint. Local dev runs on plain HTTP at `127.0.0.1:8000`.

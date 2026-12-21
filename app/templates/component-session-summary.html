@@ -1,0 +1,21 @@
+<!-- Session Summary — cross-card health overview + JSON export -->
+<div class="card card--summary">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M9 11l3 3L22 4"/>
+      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+    </svg>
+    <span class="card-title">Session Summary</span>
+    <div class="card-actions">
+      <button type="button" class="btn-sm" id="btn-copy-json">Copy</button>
+    </div>
+  </div>
+  <div class="card-body kv" id="summary-card" data-phase1="{{ phase1 | tojson | forceescape }}">
+    <div class="kv-row"><span class="kv-key">Footprint</span>  <span class="kv-val skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+    <div class="kv-row"><span class="kv-key">Location</span>   <span class="kv-val skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+    <div class="kv-row"><span class="kv-key">IP Intel</span>   <span class="kv-val skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+    <div class="kv-row"><span class="kv-key">Automation</span> <span class="kv-val skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+    <div class="kv-row"><span class="kv-key">Storage</span>    <span class="kv-val skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+    <div class="kv-row"><span class="kv-key">Logins</span>     <span class="kv-val skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></div>
+  </div>
+</div>

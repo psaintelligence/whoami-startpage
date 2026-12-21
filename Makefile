@@ -6,7 +6,7 @@ DOCS_VENV := $(HOME)/.local/venvs/whoami-startpage-docs
 DOCS_CACHE := /tmp/.uv-cache-whoami-startpage-docs
 DOCS_UV := UV_PROJECT_ENVIRONMENT=$(DOCS_VENV) UV_CACHE_DIR=$(DOCS_CACHE) UV_LINK_MODE=copy uv
 
-.PHONY: help dev-setup vendor sync lint format lint-fix typecheck run test favicons clean docs-sync docs-build docs-serve
+.PHONY: help dev-setup vendor sync lint format lint-fix typecheck run test test-cov test-e2e docker-test favicons clean docs-sync docs-build docs-serve
 
 help:
 	@echo "Usage: make <target>"
@@ -18,7 +18,10 @@ help:
 	@echo "  format      Format Python code with ruff"
 	@echo "  lint-fix    Auto-fix ruff issues and format"
 	@echo "  typecheck   Run basedpyright type checker"
-	@echo "  test        Run pytest test suite"
+	@echo "  test        Run pytest unit/integration test suite"
+	@echo "  test-cov    Run pytest with coverage report (>=85%)"
+	@echo "  test-e2e    Run headless browser E2E test suite (Playwright)"
+	@echo "  docker-test Build Docker image and run hardened smoke test"
 	@echo "  run         Start the dev server with hot-reload"
 	@echo "  favicons    Fetch real site favicons from DuckDuckGo icon service"
 	@echo "  clean       Remove build and cache artifacts"
@@ -35,15 +38,15 @@ sync:
 	@$(UV_RUN) sync --group dev
 
 lint:
-	@$(UV_RUN) run --group dev ruff check app tests
-	@$(UV_RUN) run --group dev ruff format --check app tests
+	@$(UV_RUN) run --group dev ruff check app tests scripts/update-favicons.py
+	@$(UV_RUN) run --group dev ruff format --check app tests scripts/update-favicons.py
 
 format:
-	@$(UV_RUN) run --group dev ruff format app tests
+	@$(UV_RUN) run --group dev ruff format app tests scripts/update-favicons.py
 
 lint-fix:
-	@$(UV_RUN) run --group dev ruff check --fix app tests
-	@$(UV_RUN) run --group dev ruff format app tests
+	@$(UV_RUN) run --group dev ruff check --fix app tests scripts/update-favicons.py
+	@$(UV_RUN) run --group dev ruff format app tests scripts/update-favicons.py
 
 typecheck:
 	@$(UV_RUN) run --group dev basedpyright
@@ -56,6 +59,16 @@ run:
 
 test:
 	@$(UV_RUN) run --group dev pytest tests/ -v
+
+test-cov:
+	@$(UV_RUN) run --group dev pytest tests/ --cov=app --cov-report=term-missing --cov-fail-under=85
+
+test-e2e:
+	@$(UV_RUN) run --group dev --group e2e pytest tests/test_e2e.py -m e2e -v
+
+docker-test:
+	@docker build -t whoami-startpage:test .
+	@TEST_IMAGE=whoami-startpage:test ./docker/test.sh
 
 favicons:
 	@python3 scripts/update-favicons.py

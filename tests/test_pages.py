@@ -52,10 +52,39 @@ def test_favicon_etag_revalidation(client: TestClient) -> None:
     assert resp_fresh.headers.get("etag") == FAVICON_ETAG
     assert resp_fresh.headers.get("x-favicon-revalidated") == "false"
 
-    resp_cached = client.get("/favicon.ico", headers={"if-none-match": FAVICON_ETAG})
-    assert resp_cached.status_code == 304
-    assert resp_cached.headers.get("etag") == FAVICON_ETAG
-    assert resp_cached.headers.get("x-favicon-revalidated") == "true"
+    for header_val in (FAVICON_ETAG, f"W/{FAVICON_ETAG}", f'"other", W/{FAVICON_ETAG}', "*"):
+        resp_cached = client.get("/favicon.ico", headers={"if-none-match": header_val})
+        assert resp_cached.status_code == 304, f"Expected 304 for If-None-Match: {header_val}"
+        assert resp_cached.headers.get("etag") == FAVICON_ETAG
+        assert resp_cached.headers.get("x-favicon-revalidated") == "true"
+
+
+def test_index_cookie_preserved_and_invalid_replaced(client: TestClient) -> None:
+    """Valid wsp_uid cookies persist across visits; invalid cookies are replaced."""
+    from hlid import HLID
+
+    from app.routes.pages import HLID_SECRET
+
+    valid_hl = HLID(secret=HLID_SECRET)
+    client.cookies.set("wsp_uid", str(valid_hl))
+    resp_valid = client.get("/")
+    assert resp_valid.status_code == 200
+    assert f"wsp_uid={valid_hl}" in resp_valid.headers.get("set-cookie", "")
+
+    client.cookies.set("wsp_uid", "invalid-cookie")
+    resp_invalid = client.get("/")
+    assert resp_invalid.status_code == 200
+    set_cookie = resp_invalid.headers.get("set-cookie", "")
+    assert "wsp_uid=" in set_cookie
+    assert "wsp_uid=invalid-cookie" not in set_cookie
+
+
+def test_index_ip_sub_no_trailing_comma_without_asn(client: TestClient) -> None:
+    """IP subtitle should not render a dangling comma when city is present without ASN."""
+    with patch("app.routes.geoip.lookup", return_value={"city": "Singapore"}):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    assert '<div class="ip-sub">Singapore</div>' in resp.text
 
 
 def test_svg_icons_loaded() -> None:
@@ -163,65 +192,80 @@ def test_svg_icons_preserves_existing_dimensions() -> None:
 
 
 def test_known_svg_titles() -> None:
-    """Known platform icons should get proper titles."""
-    img_path = Path(__file__).parent.parent / "app" / "static" / "img"
-    if not img_path.exists():
-        return
+    """All registered XS-Leak targets should have SVG files and proper accessible titles."""
+    from app.lib.xsleak_targets import XSLEAK_TARGETS
 
+    img_path = Path(__file__).parent.parent / "app" / "static" / "img"
     svg_cache.clear()
     icons = load_svg_icons(img_path=img_path)
 
-    expected_titles = {
-        "google": "Google",
-        "microsoft": "Microsoft",
-        "facebook": "Facebook",
-        "x": "Twitter/X",
-        "whatsapp": "WhatsApp",
-        "telegram": "Telegram",
-        "discord": "Discord",
-        "slack": "Slack",
-        "wechat": "WeChat",
-        "zoom": "Zoom",
-        "github": "GitHub",
-        "amazon": "Amazon",
-        "reddit": "Reddit",
-        "dropbox": "Dropbox",
-    }
-    for name, title in expected_titles.items():
-        if name in icons:
-            assert f'title="{title}"' in icons[name], f"Icon '{name}' missing title=\"{title}\""
+    for target in XSLEAK_TARGETS:
+        assert target.key in icons, f"Missing SVG icon for target '{target.key}'"
+        assert f'title="{target.name}"' in icons[target.key], f"Icon '{target.key}' missing title=\"{target.name}\""
 
 
-def test_messaging_platform_icons_present() -> None:
-    """All messaging and developer platform SVG files should exist on disk."""
+def test_unused_platform_icons_removed() -> None:
+    """Pruned and unused platform icons should not ship in app/static/img/."""
     img_path = Path(__file__).parent.parent / "app" / "static" / "img"
-    expected = {
-        "whatsapp",
-        "telegram",
-        "discord",
-        "slack",
-        "wechat",
-        "zoom",
-        "github",
-        "amazon",
-        "reddit",
-        "dropbox",
-        "linkedin",
-        "instagram",
-        "pinterest",
-        "spotify",
-        "paypal",
-    }
     found = {p.stem for p in img_path.glob("*.svg")}
-    missing = expected - found
-    assert not missing, f"Missing SVG icons: {missing}"
+    for pruned in (
+        "google",
+        "facebook",
+        "x",
+        "slack",
+        "linkedin",
+        "paypal",
+        "github",
+        "zoom",
+        "dropbox",
+        "discord",
+        "wechat",
+        "whatsapp",
+    ):
+        assert pruned not in found, f"Pruned/unused SVG icon should be removed: {pruned}.svg"
 
 
-def test_login_detection_html_has_sixteen_skeletons(client: TestClient) -> None:
-    """Login detection card should render skeleton placeholders for all 16 targets."""
+def test_xsleak_registry_drives_csp_and_html(client: TestClient) -> None:
+    """Single-sourced XSLEAK_TARGETS drives CSP img-src, cards, and HTML skeletons."""
+    from app.lib.xsleak_targets import XSLEAK_TARGETS
+
     resp = client.get("/")
     assert resp.status_code == 200
     html = resp.text
-    for i in range(16):
-        assert f'id="ls-{i}"' in html, f"Missing skeleton id ls-{i}"
-    assert 'id="ls-16"' not in html, "Should only have 16 login detection items"
+    csp = resp.headers.get("content-security-policy") or ""
+
+    assert "Session Summary" in html
+    assert "Leak &amp; Opsec Checks" in html
+    assert "XS-Leak Exposures" in html
+    assert 'id="btn-copy-json"' in html
+    assert ">Copy</button>" in html
+    assert 'id="btn-export-json"' not in html
+    assert (
+        'href="https://www.psaintelligence.com" target="_blank" '
+        'rel="noopener noreferrer nofollow external" referrerpolicy="no-referrer"'
+    ) in html
+    assert (
+        'href="https://github.com/psaintelligence/whoami-startpage" target="_blank" '
+        'rel="noopener noreferrer nofollow external" referrerpolicy="no-referrer"'
+    ) in html
+
+    # Embedded JSON data attributes must be HTML-escaped so double quotes do not truncate them
+    import html as html_mod
+    import json
+    import re
+
+    m_phase1 = re.search(r'data-phase1="([^"]*)"', html)
+    assert m_phase1 is not None
+    parsed_phase1 = json.loads(html_mod.unescape(m_phase1.group(1)))
+    assert "ip" in parsed_phase1
+
+    m_targets = re.search(r'data-targets="([^"]*)"', html)
+    assert m_targets is not None
+    parsed_targets = json.loads(html_mod.unescape(m_targets.group(1)))
+    assert len(parsed_targets) == len(XSLEAK_TARGETS) == 7
+
+    for i, target in enumerate(XSLEAK_TARGETS):
+        assert f'id="xs-{i}"' in html, f"Missing skeleton id xs-{i}"
+        for origin in target.csp_origins:
+            assert origin in csp, f"Missing CSP origin {origin} for {target.key}"
+    assert f'id="xs-{len(XSLEAK_TARGETS)}"' not in html

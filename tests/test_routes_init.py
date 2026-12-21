@@ -41,7 +41,7 @@ def test_extract_phase1_with_cf_headers() -> None:
 
 
 def test_extract_phase1_with_x_forwarded_for() -> None:
-    """extract_phase1 uses x-forwarded-for if cf-connecting-ip missing."""
+    """extract_phase1 picks rightmost untrusted IP from x-forwarded-for if cf-connecting-ip missing."""
     mock_request = Mock(spec=Request)
     mock_request.scope = {"http_version": "1.1"}
     mock_request.headers = {
@@ -50,7 +50,7 @@ def test_extract_phase1_with_x_forwarded_for() -> None:
     mock_request.client = Mock(host="10.0.0.1")
 
     result = extract_phase1(mock_request)
-    assert result["ip"] == "5.6.7.8"
+    assert result["ip"] == "9.10.11.12"
     assert result["ja3_hash"] is None
     assert result["cf_ipcountry"] is None
 

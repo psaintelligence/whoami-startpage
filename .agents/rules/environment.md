@@ -16,7 +16,7 @@ Whenever you use `uv` to install dependencies, run scripts, execute tests, or st
 > For example: `./scripts/uv-exec run pytest tests/` or `./scripts/uv-exec run uvicorn app.main:app`.
 
 > [!NOTE]
-> `UV_PROJECT_ENVIRONMENT` is set differently inside the Dockerfile (pointing to `/uv-cache/.venv`), which is intentional and permitted for the containerized environment.
+> The container image builds its virtual environment at `/app/.venv` inside the image (`Dockerfile`), which is intentional and does not violate the host no-local-`.venv` rule.
 
 If running `uv` directly, you must use this exact multiline prefix structure:
 ```bash

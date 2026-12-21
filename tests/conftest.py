@@ -34,8 +34,11 @@ def mock_state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def cleanup() -> Generator[None]:
     """Reset module state between tests."""
     yield
+    import asyncio
+
     import app.lib.geoip
-    from app.routes.api import IPINFO_CACHE
+    from app.routes.api import IPINFO_CACHE, close_http_client
 
     app.lib.geoip.close_readers()
     IPINFO_CACHE.clear()
+    asyncio.run(close_http_client())

@@ -41,30 +41,38 @@ def test_security_headers_on_static_files(client: TestClient) -> None:
 
 
 def test_csp_allows_external_images_for_demo(client: TestClient) -> None:
-    """CSP allows external images from all login-detection domains for XS-Leak demo."""
+    """CSP allows external images only from the 7 active XS-Leak exposure probe origins."""
     resp = client.get("/")
     csp = resp.headers.get("content-security-policy") or ""
 
     for domain in (
-        "https://accounts.google.com",
         "https://login.live.com",
         "https://www.bing.com",
-        "https://www.facebook.com",
-        "https://twitter.com",
-        "https://my.telegram.org",
-        "https://slack.com",
-        "https://zoom.us",
-        "https://github.com",
         "https://www.amazon.com",
         "https://www.reddit.com",
-        "https://www.dropbox.com",
-        "https://www.linkedin.com",
+        "https://www.redditstatic.com",
         "https://www.instagram.com",
         "https://www.pinterest.com",
+        "https://*.pinterest.com",
         "https://open.spotify.com",
-        "https://www.paypal.com",
+        "https://accounts.spotify.com",
+        "https://my.telegram.org",
     ):
         assert domain in csp
+
+    for pruned in (
+        "https://accounts.google.com",
+        "https://www.facebook.com",
+        "https://twitter.com",
+        "https://x.com",
+        "https://slack.com",
+        "https://www.linkedin.com",
+        "https://www.paypal.com",
+        "https://github.com",
+        "https://zoom.us",
+        "https://www.dropbox.com",
+    ):
+        assert pruned not in csp
 
     assert "frame-ancestors 'none'" not in csp
 
@@ -125,11 +133,41 @@ def test_security_middleware_get_with_large_content_length_ignored(client: TestC
 
 
 def test_csp_no_unsafe_inline_or_eval(client: TestClient) -> None:
-    """CSP should not contain unsafe-inline or unsafe-eval."""
+    """CSP should not contain unsafe-inline or unsafe-eval and should block objects."""
     resp = client.get("/")
     csp = resp.headers.get("content-security-policy") or ""
     assert "unsafe-inline" not in csp
     assert "unsafe-eval" not in csp
+    assert "object-src 'none'" in csp
+
+
+def test_security_middleware_duplicate_content_length_rejected() -> None:
+    """Duplicate Content-Length headers are all validated against MAX_BODY_SIZE."""
+    import asyncio
+
+    test_app = FastAPI()
+
+    @test_app.post("/echo")
+    async def echo() -> dict[str, bool]:
+        return {"ok": True}
+
+    mw = SecurityHeadersMiddleware(test_app)
+    sent: list[dict[str, object]] = []
+
+    async def fake_receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def fake_send(msg: dict[str, object]) -> None:
+        sent.append(msg)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/echo",
+        "headers": [(b"content-length", b"2"), (b"content-length", b"200000")],
+    }
+    asyncio.run(mw(scope, fake_receive, fake_send))  # type: ignore[arg-type]
+    assert sent[0]["status"] == 413
 
 
 def test_trusted_host_middleware_enforces_allowed_hosts() -> None:

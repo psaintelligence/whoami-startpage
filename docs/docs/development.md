@@ -15,7 +15,10 @@ make sync        # sync Python dev dependencies only
 make lint        # run ruff check and ruff format --check
 make format      # format Python code with ruff
 make typecheck   # run basedpyright (standard mode)
-make test        # run pytest suite
+make test        # run pytest unit/integration suite
+make test-cov    # run pytest with coverage report (>=85%)
+make test-e2e    # run headless Chrome E2E smoke test (Playwright)
+make docker-test # build image and run hardened container smoke test
 make docs-build  # build this Zensical docs site with --clean --strict
 make docs-serve  # preview docs locally
 make clean       # remove build and cache artifacts

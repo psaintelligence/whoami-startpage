@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "whoami-startpage"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Session health check — see what the internet sees about you"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -19,7 +19,6 @@ dependencies = [
     "jinja2>=3.1.6",
     "limits>=4.0.0",
     "python-json-logger>=3.3.0",
-    "python-multipart>=0.0.20",
     "slowapi>=0.1.9",
     "uvicorn[standard]>=0.34.0",
 ]
@@ -35,8 +34,15 @@ dev = [
     "basedpyright>=1.28.0",
     "pytest>=8.3.5",
     "pytest-asyncio>=0.25.0",
+    "pytest-cov>=6.0.0",
     "ruff>=0.11.0",
 ]
+e2e = [
+    "playwright>=1.50.0",
+]
+
+[tool.hatch.version]
+path = "app/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
@@ -62,5 +68,8 @@ exclude = ["**/node_modules", "**/__pycache__", "venv", ".venv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m 'not e2e'"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "e2e: End-to-end headless browser tests (requires Playwright)",
+]

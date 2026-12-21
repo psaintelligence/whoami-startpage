@@ -55,9 +55,7 @@
     ['Cookies',       data.cookies,      'Whether cookies are enabled. Disabled cookies break most session tracking but are rare outside of headless/bot environments.'],
   ]);
 
-  fetch('/api/receive', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'browser_observables', data }),
-  }).catch(() => {});
+  if (window.WSP) {
+    window.WSP.publish('browser_observables', data);
+  }
 })();

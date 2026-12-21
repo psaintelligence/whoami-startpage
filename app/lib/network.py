@@ -43,6 +43,21 @@ def is_trusted_proxy(peer_host: str | None) -> bool:
     return any(candidate in net for candidate in candidates for net in config.TRUSTED_PROXIES)
 
 
+def _extract_xff_client_ip(xff_raw: str) -> str | None:
+    """Return the rightmost IP not in TRUSTED_PROXIES from an X-Forwarded-For header."""
+    valid_ips: list[str] = []
+    for part in xff_raw.split(","):
+        parsed = parse_valid_ip(part)
+        if parsed is not None:
+            valid_ips.append(parsed)
+    if not valid_ips:
+        return None
+    for candidate in reversed(valid_ips):
+        if not is_trusted_proxy(candidate):
+            return candidate
+    return valid_ips[0]
+
+
 def get_client_ip(request: Request) -> str:
     """Extract the client IP, honoring proxy headers only from trusted proxies."""
     peer_host = request.client.host if request.client else None
@@ -54,13 +69,30 @@ def get_client_ip(request: Request) -> str:
 
         xff_raw = request.headers.get("x-forwarded-for", "")
         if xff_raw:
-            xff_first = parse_valid_ip(xff_raw.split(",")[0])
-            if xff_first is not None:
-                return xff_first
+            xff_client = _extract_xff_client_ip(xff_raw)
+            if xff_client is not None:
+                return xff_client
 
     if peer_host:
         return parse_valid_ip(peer_host) or peer_host
     return "unknown"
+
+
+def etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """Return True if an If-None-Match header matches etag per RFC 9110 weak comparison."""
+    if not if_none_match:
+        return False
+    target_opaque = etag[2:] if etag.startswith("W/") else etag
+    for raw_tag in if_none_match.split(","):
+        tag = raw_tag.strip()
+        if not tag:
+            continue
+        if tag == "*":
+            return True
+        candidate_opaque = tag[2:] if tag.startswith("W/") else tag
+        if candidate_opaque == target_opaque:
+            return True
+    return False
 
 
 def is_https_request(request: Request) -> bool:

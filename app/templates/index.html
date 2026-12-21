@@ -17,8 +17,9 @@
 
   {% include "component-ip-address.html" %}
   {% include "component-ipinfo-intel.html" %}
-  <div class="card card--placeholder"></div>
-  {% include "component-login-detection.html" %}
+  {% include "component-session-summary.html" %}
+  {% include "component-leak-checks.html" %}
+  {% include "component-xsleak-exposures.html" %}
   {% include "component-browser-observables.html" %}
   {% include "component-privacy-signals.html" %}
   {% include "component-storage-observables.html" %}
@@ -26,14 +27,22 @@
   {% include "component-browser-fingerprint.html" %}
   {% include "component-http-headers.html" %}
 
+  <footer class="site-footer">
+    <span>Built by <a href="https://www.psaintelligence.com" target="_blank" rel="noopener noreferrer nofollow external" referrerpolicy="no-referrer">PSA Intelligence Pte Ltd</a></span>
+    <span class="site-footer-sep" aria-hidden="true">&middot;</span>
+    <a href="https://github.com/psaintelligence/whoami-startpage" target="_blank" rel="noopener noreferrer nofollow external" referrerpolicy="no-referrer">GitHub</a>
+  </footer>
+
 </div>
 
-<!-- utils.js must load before the other scripts that depend on its globals -->
-  <script src="/static/js/utils.js"></script>
-  <script src="/static/js/browser-observables.js"></script>
-  <script src="/static/js/ipinfo-intel.js"></script>
-  <script src="/static/js/login-detection.js"></script>
-  <script src="/static/js/storage-observables.js"></script>
+<!-- utils.js and session-summary.js must load before the Phase 2/3 scripts -->
+<script src="/static/js/utils.js"></script>
+<script src="/static/js/session-summary.js"></script>
+<script src="/static/js/browser-observables.js"></script>
+<script src="/static/js/ipinfo-intel.js"></script>
+<script src="/static/js/leak-checks.js"></script>
+<script src="/static/js/xsleak-exposures.js"></script>
+<script src="/static/js/storage-observables.js"></script>
   <script src="/static/js/privacy-signals.js"></script>
 <!-- thumbmark.umd.js must load before thumbmark-init.js -->
 <script src="/static/js/thumbmark.umd.js"></script>

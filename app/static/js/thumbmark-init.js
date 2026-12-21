@@ -3,7 +3,10 @@
 (function () {
   const card = document.getElementById('thumbmark-card');
 
+  let timedOut = false;
+
   const timeout = setTimeout(() => {
+    timedOut = true;
     card.innerHTML = '<div class="kv-row"><span class="kv-key">Status</span><span class="kv-val muted">Timed out</span></div>';
   }, 15000);
 
@@ -16,6 +19,7 @@
   const tm = new ThumbmarkJS.Thumbmark();
 
   tm.get().then((result) => {
+    if (timedOut) return;
     clearTimeout(timeout);
 
     const sys     = result.components?.system || {};
@@ -28,13 +32,12 @@
       ['ThumbmarkJS Version',   result.version    || NA, 'Version of the ThumbmarkJS library used to generate this fingerprint. Different versions may produce different hashes for the same browser — version pinning matters for consistency.'],
     ]);
 
-    fetch('/api/receive', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'thumbmark', data: result }),
-    }).catch(() => {});
+    if (window.WSP) {
+      window.WSP.publish('thumbmark', result);
+    }
 
   }).catch((err) => {
+    if (timedOut) return;
     clearTimeout(timeout);
     card.innerHTML = `<div class="kv-row"><span class="kv-key">Status</span><span class="kv-val muted">Error: ${escHtml(String(err))}</span></div>`;
   });

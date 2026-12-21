@@ -17,37 +17,22 @@ non-trivial (>200 bytes, i.e. not a hand-crafted placeholder).
 With --force it re-downloads and overwrites all icons.
 """
 
-from __future__ import annotations
-
 import argparse
 import base64
 import sys
-import urllib.request
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-IMG_DIR = SCRIPT_DIR.parent / "app" / "static" / "img"
+REPO_ROOT = SCRIPT_DIR.parent
+IMG_DIR = REPO_ROOT / "app" / "static" / "img"
 
-# Site name → domain for DuckDuckGo icon service
-SITES: dict[str, str] = {
-    "google":    "google.com",
-    "microsoft": "microsoft.com",
-    "facebook":  "facebook.com",
-    "x":         "x.com",
-    "telegram":  "telegram.org",
-    "slack":     "slack.com",
-    "zoom":      "zoom.us",
-    "github":    "github.com",
-    "amazon":    "amazon.com",
-    "reddit":    "reddit.com",
-    "dropbox":   "dropbox.com",
-    "linkedin":  "linkedin.com",
-    "instagram": "instagram.com",
-    "pinterest": "pinterest.com",
-    "spotify":   "accounts.spotify.com",
-    "paypal":    "paypal.com",
-}
+sys.path.insert(0, str(REPO_ROOT))
+from app.lib.xsleak_targets import favicon_domains  # noqa: E402
+
+# Site name → domain for DuckDuckGo icon service (single-sourced from app.lib.xsleak_targets)
+SITES: dict[str, str] = favicon_domains()
 
 DDG_ICON_URL = "https://icons.duckduckgo.com/ip3/{domain}.ico"
 
@@ -82,7 +67,7 @@ def build_svg(image_bytes: bytes, mime_type: str) -> str:
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">'
         f'<image href="data:{mime};base64,{b64}" width="24" height="24"/>'
-        '</svg>'
+        "</svg>"
     )
 
 

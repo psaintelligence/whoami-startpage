@@ -68,7 +68,7 @@ Key properties:
 | `uv` | Package management / virtual env | No local `.venv`; wrapper at `scripts/uv-exec`; 14-day `exclude-newer`. |
 | `ruff` | Linter & formatter | `target-version = "py313"`, `line-length = 120`. |
 | `basedpyright` | Static type checking | `typeCheckingMode = "standard"` across `app` and `tests`. |
-| `pytest` + `pytest-asyncio` | Test runner | `tests/` mirrors `app/` structure (108 tests). |
+| `pytest` + `pytest-asyncio` | Test runner | `tests/` mirrors `app/` structure. |
 
 ---
 
@@ -81,27 +81,31 @@ whoami-startpage/
 │   ├── main.py                 # FastAPI app, lifespan (startup health + GeoIP cleanup), middleware, routers
 │   ├── routes/
 │   │   ├── __init__.py         # extract_phase1() shared by pages & API
-│   │   ├── pages.py            # GET /, GET /favicon.ico (Jinja2 render, HLID cookie, SVG icon injection)
-│   │   └── api.py              # GET /api/me, GET /api/intel, POST /api/receive
+│   │   ├── pages.py            # GET /, GET /favicon.ico, GET /healthz (Jinja2 render, HLID cookie, SVG icon injection)
+│   │   └── api.py              # GET /api/me, GET /api/probe/etag, GET /api/intel (shared AsyncClient + singleflight), POST /api/receive (single + batch)
 │   ├── lib/
-│   │   ├── config.py           # Env configuration (MMDB_DIR, STATE_DIR, IPINFO_TOKEN, HLID_SECRET, TRUSTED_PROXIES, ALLOWED_HOSTS, COOKIE_SECURE)
+│   │   ├── config.py           # Env configuration (MMDB_DIR, STATE_DIR, STATE_ENABLED, STATE_RETENTION_DAYS, IPINFO_TOKEN, HLID_SECRET, TRUSTED_PROXIES, ALLOWED_HOSTS, COOKIE_SECURE)
 │   │   ├── geoip.py            # MaxMind MMDB readers with mtime/ino reload & close_readers()
 │   │   ├── logger.py           # JSON logger factory
-│   │   ├── network.py          # Centralized proxy-aware client IP extraction, IP validation, HTTPS detection
+│   │   ├── xsleak_targets.py   # Single-source registry of 7 live XS-Leak targets driving HTML, JS probes, CSP img-src, and favicon updater
+│   │   ├── network.py          # Centralized proxy-aware client IP (rightmost-untrusted XFF), IP/ETag helpers, HTTPS detection
 │   │   ├── rate_limit.py       # slowapi limiter definitions
 │   │   ├── security.py         # Pure ASGI SecurityHeadersMiddleware + streaming 128 KB body cap
-│   │   └── state.py            # Atomic JSON state persistence + path-traversal guards + startup disk health
+│   │   └── state.py            # Atomic JSON state persistence, 64-bucket flock, TTL pruning, startup disk health
 │   ├── static/
 │   │   ├── css/style.css
 │   │   ├── img/*.svg           # Platform/service SVG icons + favicon.svg
-│   │   └── js/                 # Vanilla JS modules (Phase 2/3)
+│   │   └── js/                 # Vanilla JS modules (WSP state bus + batcher, Session Summary, Phase 2/3)
 │   └── templates/
 │       ├── index.html
 │       └── component-*.html    # Reusable UI components
-├── tests/                      # pytest suite (108 tests)
+├── docker/
+│   └── test.sh                 # Hardened container smoke test
+├── tests/                      # pytest unit/integration + opt-in Playwright E2E suite
 ├── docs/                       # Standalone Zensical documentation project
 ├── scripts/
 │   ├── uv-exec                 # uv wrapper enforcing env + no local venv
+│   ├── vendor.env              # Single-sourced ThumbmarkJS version + SHA-256
 │   ├── fetch-vendor.sh         # Vendors & SHA-256 verifies third-party JS (thumbmark.umd.js)
 │   └── update-favicons.py
 ├── Dockerfile                  # Digest-pinned Python 3.13 slim + uv sync --locked --no-dev

@@ -20,14 +20,14 @@ def test_get_client_ip_with_cloudflare_header() -> None:
 
 
 def test_get_client_ip_with_x_forwarded_for() -> None:
-    """IP extraction uses x-forwarded-for from a trusted proxy when Cloudflare header absent."""
+    """IP extraction picks rightmost untrusted IP from x-forwarded-for when Cloudflare header absent."""
     mock_request = Mock()
     mock_request.headers = {
         "x-forwarded-for": "5.6.7.8, 9.10.11.12",
     }
     mock_request.client = Mock(host="10.0.0.1")
 
-    assert get_client_ip(mock_request) == "5.6.7.8"
+    assert get_client_ip(mock_request) == "9.10.11.12"
 
 
 def test_get_client_ip_ignores_untrusted_peer_headers() -> None:
