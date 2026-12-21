@@ -1,4 +1,9 @@
-# whoami-startpage
+# PSA Intelligence Whoami Startpage
+
+[![Checks](https://github.com/psaintelligence/whoami-startpage/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/psaintelligence/whoami-startpage/actions/workflows/checks.yml)
+[![Docs](https://github.com/psaintelligence/whoami-startpage/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/psaintelligence/whoami-startpage/actions/workflows/docs.yml)
+![Python](https://img.shields.io/badge/python-%3E%3D3.13-blue)
+[![License](https://img.shields.io/github/license/psaintelligence/whoami-startpage.svg)](https://github.com/psaintelligence/whoami-startpage/blob/main/LICENSE)
 
 Maintained by **[PSA Intelligence](https://github.com/psaintelligence)** — *Pre-Alpha (early active development)*.
 
@@ -6,7 +11,7 @@ A lightweight session health check tool. Open it in your browser before you star
 
 Designed to be clean and informative without the drama. Think of it as a medical chart, not a hacker terminal.
 
-Live demo: [whoami.threatpatrols.com](https://whoami.threatpatrols.com) · Documentation: [psaintelligence.github.io/whoami-startpage](https://psaintelligence.github.io/whoami-startpage/)
+Documentation is built locally via `make docs-build` while pre-alpha (GitHub Pages deployment will be enabled at release).
 
 ---
 
